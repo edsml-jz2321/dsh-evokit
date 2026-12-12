@@ -6,7 +6,14 @@
         transport: stdio
         # Defaults: `evokit` from PATH, and the directory where DSH starts.
         command: !!js process.env.EVOKIT_MCP_COMMAND || 'evokit'
-        args: [mcp]
+        # Bind only the requested scenario. Keep the default improver profile.
+        args: !!js >-
+          (() => {
+            const config = process.env.EVOKIT_CONFIG;
+            if (config === undefined) return ['mcp'];
+            if (!config.trim()) throw new Error('EVOKIT_CONFIG must name a scenario file');
+            return ['mcp', '--config=' + config];
+          })()
         cwd: !!js process.env.EVOKIT_WORKSPACE || process.cwd()
         startupTimeoutMs: 30000
         toolCallTimeoutMs: 300000

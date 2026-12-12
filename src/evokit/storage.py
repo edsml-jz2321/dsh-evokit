@@ -98,6 +98,19 @@ def safe_path(value: str) -> str:
     return value
 
 
+def public_path(value: str) -> str:
+    """Validate a portable artifact path before sharing it with a worker."""
+    path = PurePosixPath(safe_path(value))
+    if not path.parts or any(
+        part.startswith((".env", ".git", ".ssh", ".evokit", ".aws", ".gnupg"))
+        or part in {"id_rsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc", "credentials"}
+        or part.endswith((".key", ".pem", ".pfx", ".p12"))
+        for part in (name.casefold() for name in path.parts)
+    ):
+        raise ValueError("Private or invalid artifact path")
+    return value
+
+
 class Ledger:
     """Own append-only JSONL history with a hash chain and cross-process locking.
 

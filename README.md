@@ -1,5 +1,5 @@
 ---
-description: Measured self-improvement with paired experiments and a DSH plugin.
+description: Run agents against explicit acceptance checks or improve a scored system with META.
 ---
 
 <!-- mcp-name: io.github.edsml-jz2321/dsh-evokit -->
@@ -8,25 +8,103 @@ description: Measured self-improvement with paired experiments and a DSH plugin.
 
 [![edsml-jz2321/dsh-evokit MCP server](https://glama.ai/mcp/servers/edsml-jz2321/dsh-evokit/badges/score.svg)](https://glama.ai/mcp/servers/edsml-jz2321/dsh-evokit)
 
-evokit improves the editable parts of an AI system (prompts, skills, code, configuration) and keeps a change only when measurements show it helps.
+EvoKit runs a task from a plain-language goal or improves a system against a fixed
+set of scored tasks. Python owns the workflow, records each step and checks the
+actual files a worker returns. Use it through the CLI, Python SDK or a DeepSeek
+Harness (DSH) plugin backed by MCP.
 
-**How it differs.** A proposed change is adopted only after:
+**Source preview for 0.2.0.** Use this checkout for the new commands. Published
+0.1.11 packages support the manual workflow.
 
-- a **paired experiment** against the current version on the same tasks;
-- a **noise-aware gate**, with a threshold derived from measured run-to-run variation;
-- a **sealed holdout confirmation**; when confirmation fails, the operator workflow reverts the adoption.
+## Run a task
 
-Each experiment also records cost and latency, and every version records its parent, so lineage is traceable.
+With Python 3.11+, uv and a configured Codex CLI, run this from the checkout.
+The client may incur provider charges.
 
-**Documented result.** In one public BFCL pilot, held-out accuracy went from **41 to 47 of 50 after confirmation**. This is one small example; it does not establish general gains.
+```console
+uv run --frozen evokit run "Summarize the project for a new contributor" --input README.md --require summary.md --agent codex
+```
 
-**What you supply.** Editable file globs, stable tasks, and a runner that executes and scores each task. The task source and scorer stay frozen. A [keyless offline example](#minimal-example) runs without a model or provider key.
+Open the files under the returned `output` path. With no automated check or reviewer
+the job waits for your decision. Use `evokit decide --step-id ID --accept` after
+inspection, or add `--reviewer claude` at launch for a separately configured review.
+The original files stay in place. See [task inputs and recovery](docs/run.md)
+for an offline walkthrough, independent checks and bounded corrections.
 
-Use it as a DeepSeek Harness (DSH) plugin, or through its Python SDK, CLI and MCP server.
+| Goal | Entry point |
+| --- | --- |
+| Produce text, code, configuration or a proposed patch | [TaskRun](docs/run.md) |
+| Improve prompts, skills, code or settings on stable tasks | [Campaign and META](docs/campaign.md) |
+| Connect Codex, Claude, Chat Completions, Python or a JSON program | [Agents](docs/agents.md) |
+| Isolate an offline command, checker or scorer | [Docker and Bubblewrap](docs/isolation.md) |
+| Connect an existing DSH improver | [DSH setup](integrations/dsh/README.md) |
 
-## Install
+## Improve a scored system
 
-Requires Python 3.11+, uv, Node 24, DSH 0.2.2-rc.1 or later (`>=0.2.2-rc.1`, no upper bound; checked on 0.2.2-rc.1 and 0.2.2-rc.4, later releases unverified) and DSH's pnpm prerequisite. Windows is the verified platform; Linux and macOS runtime integration remains unverified.
+Supply editable file globs, stable tasks and a scorer. In a managed experiment,
+an improver proposes patches and a separate reviewer checks the diffs. META
+compares approved candidates under the same conditions. A change must pass
+a noise-aware gate and sealed confirmation before becoming the current version.
+The experiment records cost, latency and version lineage.
+
+**Documented result.** In one public BFCL pilot, held-out accuracy went from
+**41 to 47 of 50 after confirmation**. This result applies to that pilot.
+
+## Minimal example
+
+From a source checkout, use Python 3.11+, uv, Git and Node.js. This example runs locally
+without DSH, a model or a provider key.
+
+```console
+uv sync --frozen --group dev
+uv run --frozen python examples/managed_meta.py
+```
+
+The [example](examples/managed_meta.py) copies [command-echo](examples/command-echo)
+to a temporary directory. A scripted worker reads public failures and proposes removing
+an unwanted prefix. The operator checks the actual diff. Look for `state.phase` equal to
+`stopped` and `metrics.adoptions` equal to `1`. The original checkout stays unchanged.
+
+The scenario supplies three pieces in `scenario.yaml`.
+
+```yaml
+editable: [prefix.txt]
+tasks: tasks.json
+command: [node, runner.mjs]
+```
+
+The runner reads `EVOKIT_TASK_FILE`, executes against `EVOKIT_VERSION_DIR`, and writes
+an outcome and cost to `EVOKIT_RESULT_FILE`. Follow [onboarding](docs/onboarding.md) to
+connect your own system. Replace `scripted_worker` with an adapter that returns a patch
+and a falsifiable proposal. The example requests one candidate to keep the run short.
+Managed META defaults to at least four per generation.
+
+## How the loop works
+
+1. The operator calls `meta_start` on a fresh epoch with a contract and spending limits.
+   Python runs the baseline and measures noise.
+2. The improver reads `meta_status` and submits a complete batch with `meta_submit`.
+   This stages the proposals without running tasks.
+3. The operator checks the diffs and calls `meta_review`. Python compares approved
+   candidates on matching tasks and checks the selected change on sealed confirmation
+   tasks before adoption. Failed confirmation leaves the current base in place.
+4. After interruption, the operator uses `meta_resume` to continue from recorded progress.
+   If the epoch reserved final tasks, `meta_final` requires a separate operator action
+   after human approval. Final results never select changes.
+
+See the [managed tool reference](docs/tools.md#managed-meta-workflow) for inputs,
+profiles and recovery. For other tasks, the [Python Harness](docs/concepts.md#custom-workflows)
+accepts a trusted transition function and a worker for each requested input.
+
+**Manual mode** remains available for existing integrations. With a recorded contract
+the operator adopts first, calls `confirm_adoption`, and must call `ledger_revert` if
+confirmation fails. Managed epochs reject those independent decisions. The legacy
+`uv run --frozen python examples/scripted_improver.py command-echo` example uses
+the older count-only holdout API without a contract.
+
+## Install the published DSH plugin
+
+The DSH plugin requires Python 3.11+, uv, Node 24, DSH 0.2.2-rc.1 or later and DSH's pnpm prerequisite. DSH integration has been checked on Windows with 0.2.2-rc.1 and 0.2.2-rc.4. Later releases, Linux and macOS remain unverified.
 
 ```console
 dsh plugin --profile evokit add dsh-evokit
@@ -59,37 +137,22 @@ Other MCP clients start the same server with uvx:
 }
 ```
 
-Every tool takes the scenario path as `config`, so the server needs no particular working directory. This starts the default improver profile; give the operator its own `--profile operator` server (see [tools](docs/tools.md)).
+Every tool takes the scenario path as `config`. The example starts an unbound improver server
+using the published package. For a managed epoch, run the checkout's
+`uv run --frozen evokit mcp --config /path/to/scenario.yaml` for the improver and keep
+the operator process separate. Only the trusted operator should have access to
+`--profile operator` and the private workspace.
 
 Configure the improver model in your DSH profile using **your own provider key** and your provider's supported model name. Keep the key in DSH's local credential settings or a process environment variable, never in this repository. The optional [relay](integrations/relay/README.md) supports file-based keys and accounting; adapt its example endpoint, model identity and illustrative prices before use. No key is included or required for the offline example. Installing or listing the plugin makes no model requests; starting evolution may incur provider charges.
-
-## How the loop works
-
-The loop is **diagnose → propose → paired experiment → noise-aware gate → holdout confirmation with automatic revert in the operator workflow**. The improver sees diagnosis and selection evidence. A separate operator adopts a candidate, checks sealed confirmation aggregates, and calls `ledger_revert` when confirmation fails; `confirm_adoption` alone does not move the pointer. An optional final split opens once, with human approval, and never selects changes.
-
-## Minimal example
-
-From a source checkout, the Node.js command example needs no model or key:
-
-```console
-uv sync --frozen --group dev
-uv run python examples/scripted_improver.py command-echo
-```
-
-Its `scenario.yaml` supplies the three pieces:
-
-```yaml
-editable: [prefix.txt]
-tasks: tasks.json
-command: [node, runner.mjs]
-```
-
-The runner reads `EVOKIT_TASK_FILE`, executes against `EVOKIT_VERSION_DIR`, and writes an outcome and cost to `EVOKIT_RESULT_FILE`. The scripted example works in a temporary copy. To connect your own system, follow [onboarding](docs/onboarding.md), then use the bundled `onboard`, `evolve` and `meta` skills.
 
 ## Safety and limits
 
 Set budgets, anchors, noise policy and a stopping rule before experiments. Repeated mean gates use threshold/√R; majority gates retain the single-repeat threshold. Confirmation has a limited wear budget and is not an untouched final benchmark. The BFCL pilot above is a confirmation result from one small task set.
 
-Scenarios run trusted executable code. Per-task directories are not a security sandbox. Protect sealed tasks and records with OS permissions; MCP filtering cannot hide files an improver can read directly. Review proposed changes for task literals and leakage. The relay accounts reported usage conservatively; it cannot guarantee provider billing or prevent every external cost.
+Python callbacks and ordinary scenario commands execute with host permissions.
+Choose a [sandboxed scorer](docs/sandbox-scenario.md) to restrict a command to one task
+and its designated files. Protect sealed tasks and records with OS permissions.
+Review proposals for task literals and leakage. Scenario budgets exclude provider
+charges for planning, generation and review.
 
 See [concepts](docs/concepts.md), [tools](docs/tools.md), [storage](docs/storage.md), [caching and recovery](docs/caching.md) and [contributing](CONTRIBUTING.md). This project uses the [MIT license](LICENSE), Copyright (c) 2026 quei.

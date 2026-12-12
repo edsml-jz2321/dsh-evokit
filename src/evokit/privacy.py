@@ -16,4 +16,8 @@ PRIVATE_EVENTS = frozenset(
 
 def private_event(kind: str, data: dict) -> bool:
     """Classify ledger events without relying on their physical backend."""
-    return kind in PRIVATE_EVENTS or (kind == "run" and data["split"] in PRIVATE_SPLITS)
+    return (
+        kind.startswith("meta_")
+        or kind in PRIVATE_EVENTS
+        or (kind == "run" and data["split"] in PRIVATE_SPLITS)
+    )

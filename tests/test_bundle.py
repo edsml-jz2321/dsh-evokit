@@ -16,7 +16,7 @@ def test_bundle_metadata_and_skills():
     root = Path(__file__).resolve().parents[1]
     bundle = root / "integrations/dsh"
     package = json.loads((bundle / "package.json").read_text())
-    assert package["name"] == "dsh-evokit" and package["version"] == "0.1.11"
+    assert package["name"] == "dsh-evokit" and package["version"] == "0.2.0"
     assert not package.get("private", False)
     assert package["dsh"]["bundle"]["patch"] == "./cordis.patch.yml"
     assert package["main"] == "index.cjs" and "index.cjs" in package["files"]
@@ -68,13 +68,14 @@ def _bundle_expressions():
     rows = {row["id"]: row["config"] for row in patch[0]["insert"]}
     return {
         "command": rows["evokit-mcp"]["command"]["js"],
+        "args": rows["evokit-mcp"]["args"]["js"],
         "cwd": rows["evokit-mcp"]["cwd"]["js"],
         "skills": rows["evokit-skills"]["customSkillDirs"]["js"],
     }
 
 
-@pytest.mark.parametrize("overridden", [False, True])
-def test_bundle_defaults_evaluate_like_dsh(tmp_path, overridden):
+@pytest.mark.parametrize("config", [None, "my scenario.yaml", "  "])
+def test_bundle_defaults_evaluate_like_dsh(tmp_path, config):
     """Evaluate the patch expressions the way DSH's loader does: `with (ctx) eval(expr)`."""
     node = shutil.which("node")
     if node is None:
@@ -92,9 +93,10 @@ def test_bundle_defaults_evaluate_like_dsh(tmp_path, overridden):
         console.log(JSON.stringify(values));
     """
     env = {key: value for key, value in os.environ.items() if not key.startswith("EVOKIT_")}
-    if overridden:
+    if config is not None:
         env.update(
             EVOKIT_MCP_COMMAND=str(tmp_path / "bin" / "evokit"),
+            EVOKIT_CONFIG=config,
             EVOKIT_WORKSPACE=str(tmp_path / "scenario"),
             EVOKIT_SKILL_ROOT=str(tmp_path / "skills"),
         )
@@ -106,16 +108,21 @@ def test_bundle_defaults_evaluate_like_dsh(tmp_path, overridden):
         cwd=workspace,
         env=env,
     )
+    if config is not None and not config.strip():
+        assert result.returncode != 0 and "EVOKIT_CONFIG" in result.stderr
+        return
     assert result.returncode == 0, result.stderr
     values = json.loads(result.stdout)
-    if overridden:
+    if config is not None:
         assert values == {
             "command": str(tmp_path / "bin" / "evokit"),
+            "args": ["mcp", f"--config={config}"],
             "cwd": str(tmp_path / "scenario"),
             "skills": [str(tmp_path / "skills")],
         }
     else:
         assert values["command"] == "evokit"
+        assert values["args"] == ["mcp"]
         assert Path(values["cwd"]).resolve() == workspace.resolve()
         assert values["skills"] == [str(profile / "node_modules" / "dsh-evokit" / "skills")]
 

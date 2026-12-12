@@ -180,6 +180,8 @@ def doctor(
     workspace = Workspace.open(config)
     try:
         with file_lock(workspace.state / "decision.lock") if run else nullcontext():
+            if run:
+                workspace._require_control()
             # The operator checker reads frozen splits internally; output contains counts only.
             epoch = workspace._epoch()
             splits = epoch["splits"]
@@ -199,8 +201,9 @@ def doctor(
             ):
                 raise ValueError("Labels must map public task ids to finite scores in [0, 1]")
             identities = []
+            managed = workspace._is_managed()
             for _ in range(2):
-                version = workspace.create_version()["version"]
+                version = workspace.current() if managed else workspace.create_version()["version"]
                 data = yaml.safe_load(config.read_text(encoding="utf-8"))
                 identities.append(
                     digest(
@@ -231,7 +234,7 @@ def doctor(
                         workspace._split_ids(n) for n in ("diagnosis", "selection", "confirmation")
                     )
                     else "fail",
-                    "scope": "split and tool boundary; trusted code is not sandboxed",
+                    "scope": "split and tool boundary only",
                 },
                 "leak_scan": {
                     "status": "fail" if leaked else "pass",

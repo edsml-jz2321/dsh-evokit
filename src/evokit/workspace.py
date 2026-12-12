@@ -17,10 +17,13 @@ import sys
 import tempfile
 import time
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import ExitStack
-from dataclasses import asdict
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from threading import get_ident
 from typing import Any
 
 import jsonschema
@@ -33,10 +36,20 @@ from .coordinator import Coordinator
 from .guards import introduced_literal
 from .privacy import PRIVATE_SPLITS, private_event
 from .records import RecordStore, open_store
+from .sandbox_scenario import SandboxScenario
 from .scenario import CommandScenario, Result, Scenario, StageCache, Task, load_scenario
-from .storage import atomic_json, canonical, digest, file_lock, safe_name, safe_path
+from .storage import atomic_json, canonical, digest, file_lock, public_path, safe_name, safe_path
 
 _IGNORED = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".evokit"}
+
+
+@dataclass
+class _Control:
+    workspace: Workspace | None
+    thread: int
+
+
+_CONTROLLER: ContextVar[_Control | None] = ContextVar("evokit_controller", default=None)
 
 
 class Workspace(Coordinator):
@@ -84,6 +97,29 @@ class Workspace(Coordinator):
         """Release record backend connections after this workspace is no longer used."""
         self.store.close()
 
+    @contextmanager
+    def _managed_control(self) -> Iterator[None]:
+        """Scope an authenticated META transition to its controller workspace."""
+        control = _Control(self, get_ident())
+        token = _CONTROLLER.set(control)
+        try:
+            yield
+        finally:
+            # A child task may retain a copy of this context after the lock is released.
+            control.workspace = None
+            _CONTROLLER.reset(token)
+
+    def _is_managed(self, events: list[dict[str, Any]] | None = None) -> bool:
+        history = self.ledger.history() if events is None else events
+        return any(event["kind"] == "meta_started" for event in history)
+
+    def _require_control(self, events: list[dict[str, Any]] | None = None) -> None:
+        control = _CONTROLLER.get()
+        if control and control.workspace is self and control.thread == get_ident():
+            return
+        if self._is_managed(events):
+            raise ValueError("This workspace is managed by META. Use the META controller.")
+
     @classmethod
     def open(
         cls,
@@ -106,12 +142,12 @@ class Workspace(Coordinator):
             Workspace: Workspace preserving an existing epoch. Call close after use.
         """
         path = Path(config).resolve()
-        data = validate_config(yaml.safe_load(path.read_text(encoding="utf-8")))
+        data = validate_config(yaml.safe_load(path.read_text(encoding="utf-8")), allow_sandbox=True)
         state = state or path.parent / data.get("workspace", ".evokit")
         playbook = path.parent / data["playbook"] if "playbook" in data else None
         workspace = cls(
             path.parent,
-            load_scenario(path),
+            SandboxScenario(path, data) if "sandbox" in data else load_scenario(path),
             state,
             path,
             playbook,
@@ -286,6 +322,26 @@ class Workspace(Coordinator):
                 sources.add(Path(source).resolve())
         if self.config:
             sources.add(self.config)
+        protected = [self.playbook] if self.playbook is not None else []
+        if isinstance(self.scenario, CommandScenario):
+            task_file = self.scenario.config["tasks"]
+            if isinstance(task_file, str):
+                protected.append(self.scenario.root / task_file)
+        for path in protected:
+            source = path.resolve()
+            if source.is_relative_to(self.root) and self._editable(
+                source.relative_to(self.root).as_posix()
+            ):
+                raise ValueError("Task and playbook files cannot be editable")
+        # Both modules implement isolated scoring. Anchor the installed bytes
+        # independently of the installation directory for portable records.
+        sandbox_sources = {}
+        if isinstance(self.scenario, SandboxScenario):
+            sandbox_sources = {
+                Path(__file__).with_name(name).resolve(): f"evokit:{name}"
+                for name in ("sandbox_scenario.py", "isolation.py")
+            }
+            sources.update(sandbox_sources)
         if not sources:
             raise ValueError(
                 "Cannot locate scorer source; define the adapter in a Python source file"
@@ -301,7 +357,7 @@ class Workspace(Coordinator):
             key = (
                 "source:" + source.relative_to(self.root).as_posix()
                 if self._normalized_config and source.is_relative_to(self.root)
-                else str(source)
+                else sandbox_sources.get(source, str(source))
             )
             result[key] = hashlib.sha256(self._source_bytes(source)).hexdigest()
         methods = ("run_and_score", "run_replay") + (("secondary_guards",) if guarded else ())
@@ -367,6 +423,7 @@ class Workspace(Coordinator):
         """
         with file_lock(self.state / "workspace.lock"):
             if self.store.get("epoch", "singleton", private=True) is None:
+                self._require_control()
                 patterns = getattr(self.scenario, "editable", ())
                 if not patterns or any(
                     not isinstance(p, str)
@@ -495,6 +552,38 @@ class Workspace(Coordinator):
             raise ValueError("Artifact content integrity failure")
         return content
 
+    def version_files(self, version: str, paths: list[str] | None = None) -> dict[str, str]:
+        """Read a bounded UTF-8 projection of an immutable editable snapshot.
+
+        Args:
+            version: Stored content address.
+            paths: Exact editable paths. Omit to request all editable files.
+
+        Returns:
+            dict: File contents by path, up to 512 KiB in total.
+
+        Raises:
+            ValueError: A path is unavailable, private, binary or over the limit.
+        """
+        self._check_anchors()
+        manifest = self._manifest(version)
+        if paths is not None and (not isinstance(paths, list) or not paths):
+            raise ValueError("Expected a nonempty list of editable paths")
+        files = {}
+        remaining = 512 * 1024
+        for name in paths if paths is not None else sorted(manifest):
+            if not isinstance(name, str) or public_path(name) not in manifest or name in files:
+                raise ValueError("Expected unique paths in the editable snapshot")
+            checksum = manifest[name]
+            if (self.state / "blobs" / safe_name(checksum)).stat().st_size > remaining:
+                raise ValueError("Editable text exceeds 512 KiB. Request fewer paths.")
+            content = self._blob(checksum)
+            remaining -= len(content)
+            if remaining < 0 or b"\0" in content:
+                raise ValueError("Expected at most 512 KiB of UTF-8 text")
+            files[name] = content.decode("utf-8")
+        return files
+
     def materialize(self, version: str, destination: Path) -> Path:
         """Write one version and frozen support into a new isolated checkout.
 
@@ -558,12 +647,14 @@ class Workspace(Coordinator):
         fixed = {name: sha for name, sha in files.items() if not self._editable(name)}
         if not self._fixed_matches(fixed):
             raise ValueError("Changes outside editable globs are forbidden")
-        version = self._save_version(
-            {name: sha for name, sha in files.items() if self._editable(name)}
-        )
-        changed = self._changed(parent, version)
-        self.ledger.append("version", {"version": version, "parent": parent, "changed": changed})
-        return {"version": version, "parent": parent, "changed": changed}
+        with file_lock(self.state / "workspace.lock"):
+            self._ensure_evolving()
+            version = self._save_version(
+                {name: sha for name, sha in files.items() if self._editable(name)}
+            )
+            item = {"version": version, "parent": parent, "changed": self._changed(parent, version)}
+            self.ledger.append("version", item)
+            return item
 
     def _changed(self, parent: str, child: str) -> list[str]:
         left, right = self._manifest(parent), self._manifest(child)
@@ -705,6 +796,7 @@ class Workspace(Coordinator):
             self._manifest(version)
         plan = {"arms": arms, "split": split, "repeats": repeats, "workers": workers, "seed": seed}
         with file_lock(self.state / "workspace.lock"):
+            self._require_control()
             plans = [e["data"] for e in self.ledger.history() if e["kind"] == "interleaved"]
             overlapping = [p for p in plans if set(p["arms"]) & set(arms)]
             if overlapping and any(p != plan for p in overlapping):
@@ -789,6 +881,8 @@ class Workspace(Coordinator):
         with file_lock(self.state / "workspace.lock"):
             if split not in PRIVATE_SPLITS:
                 self._ensure_evolving()
+            else:
+                self._require_control()
             if self.store.get("run", run_id) or self.store.get("run", run_id, private=True):
                 if self._run_meta(run_id, holdout=True) != spec:
                     raise ValueError("Resume must preserve the original arm parameters")
@@ -817,6 +911,7 @@ class Workspace(Coordinator):
         Returns:
             None: Results are committed per task to results.jsonl.
         """
+        self._require_control()
         path = self._run_path(run_id)
         with file_lock(path / "execute.lock", timeout=0):
             self._check_anchors()
@@ -985,6 +1080,7 @@ class Workspace(Coordinator):
         Returns:
             dict[str, Any]: Noise estimate and provenance id for gate_check.
         """
+        self._require_control()
         meta, rows = self._complete(run_id)
         if meta["version"] != self.current() or meta["smoke"] or meta["split"] != "selection":
             raise ValueError("Noise must measure the current base on the full selection split")
@@ -998,18 +1094,8 @@ class Workspace(Coordinator):
         self.ledger.append("noise", {"noise_id": noise_id, **estimate})
         return {"noise_id": noise_id, **estimate}
 
-    def propose(self, version: str, proposal: dict[str, Any]) -> dict[str, Any]:
-        """Validate and record a falsifiable proposal and its exact playbook version.
-
-        Args:
-            version (str): Candidate snapshot, created before proposing.
-            proposal (dict[str, Any]): Five fields specified by proposal.schema.json.
-
-        Returns:
-            dict[str, Any]: Proposal with id, parent, version and playbook digest.
-        """
-        self._check_anchors()
-        self._ensure_evolving()
+    def _validate_proposal(self, version: str, proposal: dict[str, Any]) -> None:
+        """Validate against the current parent without persisting a proposal."""
         schema = json.loads(Path(__file__).with_name("proposal.schema.json").read_text())
         jsonschema.validate(proposal, schema)
         canonical(proposal)
@@ -1024,6 +1110,24 @@ class Workspace(Coordinator):
         prior = proposal["prior"]["attempt"]
         if prior is not None and prior not in {p["id"] for p in self.proposals()}:
             raise ValueError("Prior must name an earlier proposal, or null")
+
+    def propose(self, version: str, proposal: dict[str, Any]) -> dict[str, Any]:
+        """Validate and record a falsifiable proposal and its exact playbook version.
+
+        Args:
+            version (str): Candidate snapshot, created before proposing.
+            proposal (dict[str, Any]): Five fields specified by proposal.schema.json.
+
+        Returns:
+            dict[str, Any]: Proposal with id, parent, version and playbook digest.
+        """
+        self._check_anchors()
+        with file_lock(self.state / "workspace.lock"):
+            self._ensure_evolving()
+            self._validate_proposal(version, proposal)
+            return self._record_proposal(version, proposal)
+
+    def _record_proposal(self, version: str, proposal: dict[str, Any]) -> dict[str, Any]:
         if self.playbook:
             content = self.playbook.read_bytes()
         else:
@@ -1042,7 +1146,7 @@ class Workspace(Coordinator):
             **proposal,
             "id": uuid.uuid4().hex[:16],
             "version": version,
-            "parent": parent,
+            "parent": self.current(),
             "playbook_version": playbook_version,
         }
         self.ledger.append("proposal", item)
@@ -1171,6 +1275,7 @@ class Workspace(Coordinator):
         Returns:
             dict[str, Any]: promote, adopt-no-harm or reject, with reasons and evidence.
         """
+        self._require_control()
         proposal = next((item for item in self.proposals() if item["id"] == proposal_id), None)
         if proposal is None:
             raise ValueError("Unknown proposal")
@@ -1311,6 +1416,17 @@ class Workspace(Coordinator):
         Returns:
             dict[str, Any]: Adoption or runner-up record.
         """
+        return self._adopt_verified(verdict_id, rationale, queue)
+
+    def _adopt_verified(
+        self,
+        verdict_id: str,
+        rationale: str,
+        queue: bool = False,
+        *,
+        confirmation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Recheck the selected evidence and publish one lineage event under lock."""
         if not rationale.strip():
             raise ValueError("Adoption/runner-up rationale is required")
         with file_lock(self.state / "workspace.lock"):
@@ -1360,6 +1476,8 @@ class Workspace(Coordinator):
                 "net": checked["comparison"]["net"],
                 "rationale": rationale,
             }
+            if confirmation_id is not None:
+                item["confirmation_id"] = confirmation_id
             self.ledger.append("adoption", item)
             self.store.put("current", "singleton", {"version": proposal["version"]})
             return item
@@ -1415,6 +1533,7 @@ class Workspace(Coordinator):
         Returns:
             dict[str, int]: Counts only; no scores, tasks, run ids, outputs or traces.
         """
+        self._require_control()
         if self.contract_read() is not None:
             self.confirm_adoption(version, workers=workers)
             return {"measured_versions": 1, "tasks": len(self._split_ids("confirmation"))}

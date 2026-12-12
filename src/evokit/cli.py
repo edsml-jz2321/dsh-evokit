@@ -21,8 +21,18 @@ def main() -> None:
     Returns:
         None: Writes JSON; domain/input errors exit 2 with a JSON error on stderr.
     """
-    if len(sys.argv) > 1 and sys.argv[1] in {"init", "doctor"}:
-        from .onboarding import run_cli
+    if len(sys.argv) > 1 and sys.argv[1] in {
+        "init",
+        "doctor",
+        "run",
+        "status",
+        "decide",
+        "resolve",
+    }:
+        if sys.argv[1] in {"init", "doctor"}:
+            from .onboarding import run_cli
+        else:
+            from .jobs_cli import run_cli
 
         try:
             result = run_cli(sys.argv[1:])
@@ -34,7 +44,10 @@ def main() -> None:
             raise SystemExit(2) from exc
         return
     parser = argparse.ArgumentParser(prog="evokit")
-    parser.add_argument("command", help="Tool name, tools, mcp, export or import")
+    parser.add_argument(
+        "command",
+        help="Tool name, run, status, decide, resolve, init, doctor, tools, mcp, export or import",
+    )
     parser.add_argument("internal", nargs="*")
     parser.add_argument("--config")
     parser.add_argument("--profile", choices=["improver", "operator"], default="improver")

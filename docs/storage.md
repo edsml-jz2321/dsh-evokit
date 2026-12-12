@@ -5,7 +5,7 @@ description: Select a record backend, migrate records, and inspect an HB workspa
 # Record storage
 
 evokit stores artifact content in snapshots and evolution records through
-`RecordStore`. Choose `files` (the default) or install `evokit[hb]` and choose
+`RecordStore`. Choose `files` (the default) or install `dsh-evokit[hb]` and choose
 `hb`. The selected backend owns records. HB does not maintain a JSONL mirror.
 No provider credentials or model calls are required by either backend.
 
@@ -33,7 +33,8 @@ an experiment record. A conflicting selection fails instead of switching stores.
 Use export/import into a fresh state directory to change backends.
 
 Install with `uv sync --frozen --extra hb --group dev` in this repository or
-`pip install 'evokit[hb]'` from a built package. The extra pins the unmodified
+`pip install 'dsh-evokit[hb]'` for the published package. Use the checkout for
+unreleased managed META support. The extra pins the unmodified
 PyPI `heavenbase==0.1.2.2` wheel (SHA-256
 `09113b8714fdcc054ad268735e64c9bb273411e6cfe94a395ba4ce1ef91e9d71`).
 HB supports Python 3.11–3.13 in evokit. The extra also pins FastMCP `4.0.0b1`;
@@ -86,12 +87,28 @@ HB uses six entities with the original JSON payload retained for schema evolutio
 | evokit-task-result | Original result plus typed run/task/group/version/epoch/outcome dimensions |
 | evokit-failure-card | Original rendered card, text and optional vector |
 | evokit-proposal | Original proposal and candidate version |
-| evokit-ledger-event | Ordered event envelope, including verdicts and adoptions |
+| evokit-ledger-event | Ordered event envelope, including workflow checkpoints, verdicts and adoptions |
 
 No built-in HB entity expresses these experiment semantics without changing its
 meaning, so the adapter registers these six entities. It uses native HB schema,
 CRUD and queries. New rows use `upsert`; updates use `set` because HB upsert
 replaces a whole row. HB ledger events preserve existing event hashes on import.
+
+## Managed checkpoints
+
+META appends `meta_started` and `meta_step` events to the same ledger as the
+experiment. Each checkpoint's event hash is its `step_id`. The latest committed
+checkpoint identifies the current phase and any pending input. These events
+are private. In files mode, protect the entire state directory, including
+`ledger.jsonl`. In HB mode, the operator workspace holds the private events.
+Use `meta_status` to inspect public progress.
+
+After an interruption, reconnect to the same workspace. Check active jobs and
+the latest step before the operator calls `meta_resume`. Reusing a checkpoint
+allows the controller to continue a decision without charging a second
+confirmation opening. External effects can precede a committed result.
+Reconcile them with the service before retrying uncertain work. See
+[custom workflows](concepts.md#custom-workflows) for the journal interface.
 
 ## Backup and migration
 
@@ -133,7 +150,7 @@ scans, so the old store can remain in place during migration.
 
 `evokit tools --config scenario.yaml` adds `records_query` and `failures_similar`
 only for HB. Start `evokit mcp --config scenario.yaml` for the same bound MCP
-surface. An unbound `evokit mcp` retains the 16 improver tools, and rejects
+surface. An unbound `evokit mcp` retains the 19 improver tools and rejects
 unadvertised HB calls. A bound server rejects calls naming a different config.
 See [tools](tools.md) for filters and exact result contracts.
 
@@ -152,14 +169,15 @@ The public HB workspace contains only public runs, results, cards, proposals and
 lineage. A second workspace named `<workspace>-operator` holds the full epoch
 (including confirmation/final tasks), confirmation/final runs, results and measurement events. Default
 SQLite files are separate. Holdout execution directories and traces are below
-`operator/` in evokit's state. Improver tools return only split counts and
-measured/pending version counts. Neither new query tool accepts a private-domain
-selector. Private measurement scores never become adoption feedback.
+`operator/` in evokit's state. Improvers can see split counts, measured/pending
+version counts, proposal confirmation flags and public workflow progress.
+Neither HB query tool accepts a private-domain selector. Managed confirmation
+can prevent adoption without disclosing private scores or task identities.
 
 Restrict the operator workspace, its private home, scenario benchmark sources and
 snapshot files with OS permissions or service credentials. The SDK is an operator
-API. Trusted adapters can read their inputs; evokit does not sandbox executable
-code or grant security to an improver with operator filesystem access. Do not
+API. Trusted Python adapters can access host files. Use an
+[isolated command](sandbox-scenario.md) for selected offline runners. Do not
 serve the operator workspace through HB MCP. This release exposes the safe evokit
 MCP surface, without an additional ad hoc HB MCP profile.
 
@@ -179,4 +197,3 @@ the placement and storage access. Snapshot files and lifecycle/run locks must
 also be available at a shared filesystem path if several processes drive the
 same experiment. Local OS file locks do not coordinate unrelated hosts with
 independent state directories. Use one orchestrator in that configuration.
-No Git authority, CAS, claims, receipts or projection checks are added by evokit.

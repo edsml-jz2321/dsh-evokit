@@ -9,12 +9,14 @@ import jsonschema
 from .storage import canonical
 
 
-def validate_config(config: Any) -> dict[str, Any]:
+def validate_config(config: Any, *, allow_sandbox: bool = False) -> dict[str, Any]:
     """Refuse unknown, unsupported or malformed scenario settings.
 
     Args:
         config (Any): Parsed YAML document. Python adapter options remain owned
-            by the adapter constructor; command settings are a closed schema.
+            by the adapter constructor.
+        allow_sandbox (bool): Enable only for loaders that dispatch isolated commands.
+            The host command adapter must reject either sandbox setting.
 
     Returns:
         dict[str, Any]: The validated mapping, without adding defaults.
@@ -115,6 +117,20 @@ def validate_config(config: Any) -> dict[str, Any]:
             }
         )
         required = ["editable", "tasks", "command"]
+        if (
+            allow_sandbox
+            and isinstance(config, dict)
+            and ("sandbox" in config or "sandbox_files" in config)
+        ):
+            required.extend(["sandbox", "sandbox_files"])
+            properties.update(
+                command={**strings, "minItems": 1},
+                sandbox={
+                    "type": "string",
+                    "pattern": r"^(bwrap|docker:[a-zA-Z0-9][a-zA-Z0-9./:_@-]*)\Z",
+                },
+                sandbox_files={**strings, "uniqueItems": True},
+            )
     try:
         jsonschema.validate(
             config,

@@ -1,5 +1,9 @@
 # Onboard a scenario
 
+For one-off goals, see [Run a task](run.md). A scored scenario needs a trusted
+scorer and a stable set of tasks. Choose the ordinary host protocol below or
+an [isolated command with explicit runner files](sandbox-scenario.md).
+
 ## Scaffold and check an existing system
 
 Create a small directory containing editable artifacts and frozen execution
@@ -21,16 +25,37 @@ and refuses to overwrite any generated destination. It does not create fake
 editable artifacts or invent passing results. A terminal can prompt for missing
 globs and task-file paths; automation supplies those flags explicitly.
 
-Doctor initializes/checks the normal workspace epoch. It snapshots the same
-version twice and checks stable config identity, frozen scorer/support anchors,
+Doctor initializes or checks the workspace epoch. It snapshots the same
+version twice in manual mode or reads the current base twice in managed mode.
+It checks stable config identity, frozen scorer/support anchors,
 nonempty disjoint splits and the public tool boundary. It scans editable files
 for public task ids and declared public literals/gold strings. It does not scan
 private confirmation/final strings or reveal secret membership. These checks do not replace
 OS permissions or review of executable adapters.
 
-Static doctor does not invoke the runner. Scorer/dry-run checks are skipped,
-`ready` is false and cost is null. After reviewing execution authorization and
-budget, supply public human-verified calibration labels and enable the dry run:
+Static doctor skips the runner, scorer and dry-run checks. It reports
+`ready: false` and a null cost.
+
+### Choose a workflow before running tasks
+
+For [managed META](tools.md#managed-meta-workflow), start with a fresh epoch.
+Keep calibration runs and smoke tests in a separate disposable copy with its
+own state directory and, for HB, a different workspace ID. The operator calls
+`meta_start` before any arm or `doctor --run` in the managed workspace.
+META owns the baseline, noise
+measurement, evaluation and confirmation. It rejects independent launches,
+including `doctor --run`. Existing manual experiments continue in manual mode.
+
+Use a `contract.budget.unit` that the runner reports for **every** execution.
+For a runner that returns `"cost": {"calls": 1}`, set `unit` to `"calls"`
+and `max_task_cost` to an upper bound on calls per task execution. Set the
+total and per-generation budgets separately. Reserve a nonempty final split
+before initialization if you want an independent end-of-campaign measurement.
+
+### Calibrate the scorer
+
+In a separate calibration workspace, review execution authorization and budget.
+Supply public human-verified labels and enable the dry run.
 
 ```json
 {"public-case-001": 1, "public-case-002": 0}
@@ -53,17 +78,19 @@ reported for noise planning, not treated as config drift.
 
 Failed checks exit 2. A static/incomplete report exits 0 with `ready: false`;
 automation must inspect `ready`. A complete calibrated pass sets `ready: true`.
-The suggested next step is repeated incumbent selection controls followed by
-noise_estimate. The two-task check is not a measured promotion threshold.
+The two-task check cannot establish a promotion threshold. Managed META
+measures the incumbent automatically. In manual mode the operator records
+a contract before launching any arm, then runs repeated incumbent controls
+on selection and calls `noise_estimate`.
 
-The bundled `onboard` skill finds an existing run/scoring boundary, proposes edit
-scope, runs init/doctor and a normal two-task smoke under existing execution
-authorization. Both onboard and evolve ship in the wheel, Agent Plugins package
-and DSH bundle. Init and doctor are CLI commands, not new improver MCP tools.
+The bundled `onboard` skill helps identify the runner, scoring procedure and
+editable scope. The wheel, Agent Plugins package and DSH bundle include
+`onboard`, `evolve` and `meta`. Init and doctor are CLI commands.
 
 ## Three required pieces
 
 The Python adapter requires only `editable`, `tasks()` and `run_and_score()`.
+The example below launches a manual diagnosis arm.
 Its no-argument constructor is sufficient. A scorer version defaults to `1`,
 groups default to `default`, and replay is off. There is no mandatory model client,
 gold-answer table, role decomposition, calibration dataset or domain primer.
@@ -177,8 +204,9 @@ returns `{"passed": true, "metrics": {}}`. The callback must return a boolean
 `passed` and aggregate-only metrics, using repeated public incumbent `noise`
 rows. Parent/child rows can be private during confirmation: do not return task
 ids, outputs, labels, examples or trace paths. Callback source and code are
-anchored. A failed guard rejects selection or marks confirmation not confirmed;
-META then records a revert. New callbacks require new epochs. Existing v0.1.2 epochs reopen with the default
+anchored. A failed guard rejects selection or prevents confirmation. Managed
+META leaves the base unchanged. In manual mode the operator must revert an
+unconfirmed adoption. New callbacks require new epochs. Existing v0.1.2 epochs reopen with the default
 no-op guard without rewriting data or frozen splits.
 
 | Capability | Default | Extension |
@@ -204,12 +232,12 @@ be finite and nonnegative; they are frozen with the epoch.
 ## Readiness and limits
 
 Inspect `scenario_describe` for matched edit scope and nonempty task/split counts.
-Then run a two-task smoke, inspect traces and cost units, repeat the incumbent on
-selection, and check noise against the achievable margin. Confirm the scorer is
+Use a calibration copy for a two-task smoke and inspect traces and cost units.
+Check the measured incumbent noise against the achievable margin. Confirm the scorer is
 outside editable scope, all dependencies are reproducible, task identities stay
 stable, and every sensitive reference string is in the scenario's guards when
 available. Never declare secret confirmation/final labels as public guard strings: use
-private_literals for the operator-only post-adoption audit. Returning whether a
+`private_literals` for the operator-only audit. Returning whether a
 guessed secret matched would disclose confirmation/final membership. Numeric/short ids are
 checked only as quoted references; descriptive ids avoid that ambiguity.
 Keep confirmation/final labels in operator-only storage for a real experiment;

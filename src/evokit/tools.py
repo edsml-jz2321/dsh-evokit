@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import jsonschema
 
 from .coordinator import CONTRACT_SCHEMA
+from .meta import APPROVALS, CANDIDATES, PROPOSAL, STEP_ID, Meta
 from .workspace import Workspace
 
 # MCP tool annotations. Read-only tools change no workspace state; write tools
@@ -113,11 +112,6 @@ PAIR_AGGREGATION = (
     "How repeats combine per task: `majority` for pass/fail outcomes (ties count as failure) "
     "or `mean` for numeric scores."
 )
-PROPOSAL = {
-    **json.loads(Path(__file__).with_name("proposal.schema.json").read_text()),
-    "description": "Proposal object with exactly five fields: targets, mechanism, "
-    "predicted_effect, falsification and prior {attempt, difference}.",
-}
 
 TOOLS = (
     Tool(
@@ -161,6 +155,23 @@ TOOLS = (
             "parent": string(f"Base version of the change: {VERSION}. Default: current base."),
         },
         annotations=writes(),
+    ),
+    Tool(
+        "version_files",
+        "versions",
+        "Read-only. Use before writing a candidate patch against a frozen base. Returns "
+        "a map of editable UTF-8 paths to contents, up to 512 KiB. Omit paths for all files.",
+        {
+            "version": string(f"Content address to inspect: {VERSION}."),
+            "paths": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "uniqueItems": True,
+                "description": "Optional list of exact editable artifact paths.",
+            },
+        },
+        ("version",),
     ),
     Tool(
         "version_diff",
@@ -426,9 +437,77 @@ TOOLS = (
         "off; use ledger_history for individual events. Read-only. Returns one JSON object.",
         {},
     ),
+    Tool(
+        "meta_status",
+        "workflow",
+        "Read-only. Use it to inspect a managed META epoch and get the current step_id before "
+        "submitting a batch or reviewing it. Returns public workflow state including the phase, "
+        "generation, base and available evidence. Fails if the operator has not run meta_start.",
+        {},
+    ),
+    Tool(
+        "meta_submit",
+        "workflow",
+        "Use during the propose phase to submit a complete batch of patches and proposals for "
+        "the current base. Validates and stages the batch locally without running tasks or "
+        "spending budget. Returns public workflow state for the operator to inspect and review.",
+        {"step_id": STEP_ID, "candidates": CANDIDATES},
+        ("step_id", "candidates"),
+        writes(),
+    ),
 )
 
 OPERATOR_TOOLS = tuple(t for t in TOOLS if t.name == "ledger_adopt") + (
+    Tool(
+        "meta_start",
+        "workflow",
+        "Use once before preparing any runs to put an epoch under META control. Anchors the "
+        "contract and runs tasks until input is needed or execution stops. May cost money. "
+        "Returns public workflow state. Use meta_resume to continue an existing workflow.",
+        {
+            "contract": {**CONTRACT_SCHEMA, "description": "Contract for the managed epoch."},
+            "max_generations": integer("Generation limit. Default 1.", 1, default=1),
+            "min_proposals": integer("Minimum proposals per generation. Default 4.", 1, default=4),
+            "workers": workers(1),
+            "max_task_cost": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "default": 1.0,
+                "description": "Upper bound per task execution in contract.budget.unit. Default 1.",
+            },
+        },
+        ("contract",),
+        writes(open_world=True),
+    ),
+    Tool(
+        "meta_resume",
+        "workflow",
+        "Use after an interruption to continue from recorded progress. META "
+        "runs tasks until input is needed or execution stops. May cost money. Returns workflow "
+        "state and the retained measurement if finalized. Use meta_status for public progress.",
+        {},
+        annotations=writes(open_world=True),
+    ),
+    Tool(
+        "meta_review",
+        "workflow",
+        "Use in the review phase to attest which proposals generalize. Omitted proposals are "
+        "rejected. META applies the gates and continues until input is needed or execution "
+        "stops. Can change the base and run paid tasks. Returns public workflow state.",
+        {"step_id": STEP_ID, "approvals": APPROVALS},
+        ("step_id", "approvals"),
+        writes(open_world=True),
+    ),
+    Tool(
+        "meta_final",
+        "workflow",
+        "Use only with explicit human approval at a stopped META step. Authorizes the "
+        "irreversible final opening on the separate final split. Runs tasks and may cost "
+        "money. Returns workflow state and aggregate measurement without private task details.",
+        {"step_id": STEP_ID},
+        ("step_id",),
+        writes(destructive=True, open_world=True),
+    ),
     Tool(
         "contract_record",
         "meta",
@@ -609,6 +688,7 @@ def call_tool(name: str, arguments: dict[str, Any], *, profile: str = "improver"
         "version_current": workspace.current,
         "version_create": workspace.create_version,
         "version_diff": workspace.diff,
+        "version_files": workspace.version_files,
         "run_launch": workspace.launch,
         "run_interleaved": workspace.interleaved,
         "run_status": workspace.status,
@@ -626,6 +706,10 @@ def call_tool(name: str, arguments: dict[str, Any], *, profile: str = "improver"
         "failures_similar": workspace.failures_similar,
     }
     try:
+        if tool.group == "workflow":
+            # The profile's closed tool registry determines the callable.
+            method = getattr(Meta(workspace), tool.name.removeprefix("meta_"))
+            return method(**arguments)
         result = methods[name](**arguments)
     finally:
         workspace.close()

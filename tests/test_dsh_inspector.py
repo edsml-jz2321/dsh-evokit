@@ -11,12 +11,13 @@ from evokit.tools import available_tools
 
 
 @pytest.mark.parametrize("explicit_command", [True, False])
-def test_native_inspector_derives_improver_inventory(explicit_command):
+def test_native_inspector_derives_improver_inventory(explicit_command, tmp_path):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is required for the DSH inspector contract")
     executable = Path(sys.executable).parent / ("evokit.exe" if os.name == "nt" else "evokit")
-    module = Path(__file__).resolve().parents[1] / "integrations/dsh/list-tools.mjs"
+    root = Path(__file__).resolve().parents[1]
+    module = root / "integrations/dsh/list-tools.mjs"
     expected = ["mcp__evokit__" + tool.name for tool in available_tools(profile="improver")]
     script = f"""
         import {{apply}} from {json.dumps(module.as_uri())};
@@ -33,9 +34,18 @@ def test_native_inspector_derives_improver_inventory(explicit_command):
         }};
         apply(ctx);
     """
-    env = {key: value for key, value in os.environ.items() if key != "EVOKIT_MCP_COMMAND"}
+    env = {key: value for key, value in os.environ.items() if not key.startswith("EVOKIT_")}
     if explicit_command:
-        env["EVOKIT_MCP_COMMAND"] = str(executable)
+        shutil.copytree(
+            root / "examples/command-echo",
+            tmp_path / "scenario",
+            ignore=shutil.ignore_patterns(".evokit"),
+        )
+        env.update(
+            EVOKIT_MCP_COMMAND=str(executable),
+            EVOKIT_WORKSPACE=str(tmp_path / "scenario"),
+            EVOKIT_CONFIG="scenario.yaml",
+        )
     else:
         env["PATH"] = str(executable.parent) + os.pathsep + env.get("PATH", "")
     result = subprocess.run(
@@ -46,6 +56,8 @@ def test_native_inspector_derives_improver_inventory(explicit_command):
         env=env,
     )
     assert result.returncode == 0, result.stderr
+    if explicit_command:
+        assert (tmp_path / "scenario" / ".evokit").is_dir()
     receipt = json.loads(result.stdout)
     assert receipt == {
         "tools": sorted(expected),

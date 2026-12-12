@@ -10,8 +10,14 @@ export function apply(ctx) {
   const exit = ctx.get('appExit')
   if (!exit) throw new Error('DSH launcher exit service is required')
   const command = process.env.EVOKIT_MCP_COMMAND || 'evokit'
-  const expected = JSON.parse(execFileSync(command,
-    ['tools', '--profile', 'improver'], { encoding: 'utf8', timeout: 30000 }))
+  const cwd = process.env.EVOKIT_WORKSPACE || process.cwd()
+  const args = ['tools', '--profile', 'improver']
+  const config = process.env.EVOKIT_CONFIG
+  if (config !== undefined) {
+    if (!config.trim()) throw new Error('EVOKIT_CONFIG must name a scenario file')
+    args.push('--config=' + config)
+  }
+  const expected = JSON.parse(execFileSync(command, args, { cwd, encoding: 'utf8', timeout: 30000 }))
     .map(tool => `mcp__evokit__${tool.name}`).sort()
   const deadline = Date.now() + 30000
   let busy = false

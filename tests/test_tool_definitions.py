@@ -24,6 +24,7 @@ EXPECTED = {
     "version_current": READ_ONLY,
     "version_create": (False, False, False, False),
     "version_diff": READ_ONLY,
+    "version_files": READ_ONLY,
     "run_launch": (False, False, False, True),
     "run_interleaved": (False, False, True, True),
     "run_status": READ_ONLY,
@@ -37,6 +38,12 @@ EXPECTED = {
     "ledger_adopt": (False, False, False, False),
     "ledger_history": READ_ONLY,
     "meta_metrics": READ_ONLY,
+    "meta_status": READ_ONLY,
+    "meta_submit": (False, False, False, False),
+    "meta_start": (False, False, False, True),
+    "meta_resume": (False, False, False, True),
+    "meta_review": (False, False, False, True),
+    "meta_final": (False, True, False, True),
     "contract_record": (False, False, False, False),
     "contract_read": READ_ONLY,
     "confirm_adoption": (False, False, True, True),
@@ -49,6 +56,8 @@ EXPECTED = {
 
 def undescribed(schema, path):
     """Yield every schema property, at any depth, that lacks a description."""
+    if "items" in schema:
+        yield from undescribed(schema["items"], f"{path}[]")
     for name, value in schema.get("properties", {}).items():
         where = f"{path}.{name}"
         if not str(value.get("description", "")).strip():
@@ -57,7 +66,7 @@ def undescribed(schema, path):
 
 
 def test_every_tool_and_parameter_is_described():
-    assert len(TOOLS) == 16 and set(ALL) == set(EXPECTED)
+    assert len(TOOLS) == 19 and set(ALL) == set(EXPECTED)
     for tool in ALL.values():
         assert len(tool.description) >= 120, tool.name
         assert not tool.description.startswith("["), tool.name
@@ -121,6 +130,7 @@ def test_annotations_match_workspace_side_effects(tmp_path):
     (root / "rules.json").write_text('{"threshold": 0}\n', encoding="utf-8")
     child = call("version_create")["version"]
     call("version_diff", parent=base, child=child)
+    assert "rules.json" in call("version_files", version=base)
     proposal = call(
         "proposal_create",
         version=child,
@@ -157,8 +167,10 @@ def test_annotations_match_workspace_side_effects(tmp_path):
     call("final_measure", workers=2)
     with pytest.raises(ValueError, match="Final measurement has opened"):
         call_tool("run_launch", {"config": str(config), "version": base, "wait": True})
-    hb_only = {tool.name for tool in HB_TOOLS}
-    assert checked == set(EXPECTED) - hb_only
+    # Managed epochs have a separate lifecycle exercised in test_meta_transport.
+    assert checked == {
+        name for name, tool in ALL.items() if tool not in HB_TOOLS and tool.group != "workflow"
+    }
 
 
 def test_mcp_lists_descriptions_annotations_and_instructions():

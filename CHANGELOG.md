@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.2.0
+
+- Add `evokit run` to turn a goal and explicit inputs into a deliverable plan,
+  stage text files and request human, programmatic or independent model review.
+  Failed checks allow bounded revisions. Interrupted calls require reconciliation.
+- Connect Python callables, Codex, Claude, compatible Chat Completions services
+  and JSON commands. Schedule both roles automatically on scored campaigns or
+  hand off to a bound MCP client with `EVOKIT_CONFIG`.
+- Add Bubblewrap and Docker execution for commands, checks and opt-in command
+  scenarios. Expose `version_files` for bounded editable snapshot reads.
+
+- Add a Python META state machine for fresh epochs. It records progress, controls
+  experiments, applies spending and stopping rules, and confirms the selected
+  candidate before changing the base. Existing manual workflows remain available.
+- Expose `meta_status` and `meta_submit` to improvers. Reserve `meta_start`,
+  `meta_resume`, `meta_review` and `meta_final` for the operator in both CLI and MCP.
+- Add `Harness` and `Step` for host-defined workflows with durable checkpoints,
+  named inputs and stale reply rejection. Demonstrate a replaceable worker in
+  [the offline managed example](examples/managed_meta.py).
+
 ## v0.1.11
 
 - Set only a lower bound for DSH: the bundle's `engines.dsh` is now `>=0.2.2-rc.1`, without the

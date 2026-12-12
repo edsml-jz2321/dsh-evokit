@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import jsonschema
@@ -82,7 +83,7 @@ CONTRACT_SCHEMA = {
             "type": "object",
             "additionalProperties": False,
             "required": ["unit", "total", "per_generation"],
-            "description": "Spending plan; recorded for META, not enforced by a scheduler.",
+            "description": "Managed META enforces the spending plan. Manual mode records it.",
             "properties": {
                 "unit": _text("Cost unit name reported by the scenario, for example money."),
                 "total": {
@@ -176,7 +177,9 @@ class Coordinator:
         }
 
     def _ensure_evolving(self) -> None:
-        if any(e["kind"] == "final_open" for e in self.ledger.history()):
+        events = self.ledger.history()
+        self._require_control(events)
+        if any(e["kind"] == "final_open" for e in events):
             raise ValueError(
                 "Final measurement has opened; start a new epoch before further evolution"
             )
@@ -258,6 +261,7 @@ class Coordinator:
         if not reason.strip():
             raise ValueError("Migration requires a retrospective reason")
         with file_lock(self.state / "workspace.lock"):
+            self._require_control()
             self._check_anchors()
             if self.contract_read() is not None or "holdout" not in self._epoch()["splits"]:
                 raise ValueError("Only an uncontracted legacy epoch can be migrated")
@@ -376,6 +380,7 @@ class Coordinator:
         if type(workers) is not int or not 1 <= workers <= 256:
             raise ValueError("workers must be in [1, 256]")
         with file_lock(self.state / "decision.lock"):
+            self._require_control()
             self._check_anchors()
             contract = self.contract_read()
             if contract is None:
@@ -385,67 +390,162 @@ class Coordinator:
             )
             if adoption is None:
                 raise ValueError("Confirmation requires an active adoption")
-            identity = adoption["hash"]
-            events = self.ledger.history()
-            previous = next(
-                (
-                    e["data"]
-                    for e in events
-                    if e["kind"] == "confirmation" and e["data"]["adoption"] == identity
-                ),
-                None,
-            )
+            identity = adoption["data"].get("confirmation_id", adoption["hash"])
+            previous = self._confirmation_receipt(identity)
             if previous:
                 return previous["aggregate"]
             self._ensure_evolving()
             if version != self.current() and not (reuse_only and contract["retrospective_reason"]):
                 raise ValueError("Confirm the current adoption only")
-            openings = [e for e in events if e["kind"] == "confirmation_started"]
-            if not any(e["data"]["adoption"] == identity for e in openings):
-                if len(openings) >= contract["confirmation_wear_budget"]:
-                    raise ValueError("Confirmation wear budget exhausted; start a fresh epoch")
-                self.ledger.append(
-                    "confirmation_started", {"adoption": identity, "version": version}
+            return self._measure_confirmation(
+                identity, adoption["data"], contract, workers, reuse_only
+            )
+
+    def _confirmation_receipt(self, identity: str) -> dict[str, Any] | None:
+        for event in self.ledger.history():
+            if event["kind"] == "confirmation" and event["data"]["adoption"] == identity:
+                return event["data"]
+        return None
+
+    def _confirm_candidate(
+        self,
+        *,
+        verdict_id: str,
+        decision_id: str,
+        workers: int,
+        rationale: str,
+        check_budget: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """Confirm a managed selection before publishing any new current version.
+
+        The caller holds the META session lock. The opening binds the decision
+        to its inputs. A retry can finish publication from the private receipt
+        or replay a published decision without executing either arm again.
+        """
+        if type(workers) is not int or not 1 <= workers <= 256:
+            raise ValueError("workers must be in [1, 256]")
+        if not decision_id.strip() or not rationale.strip():
+            raise ValueError("Confirmation requires a decision id and rationale")
+        with file_lock(self.state / "decision.lock"):
+            self._require_control()
+            self._check_anchors()
+            contract = self.contract_read()
+            if contract is None:
+                raise ValueError("Record the epoch contract before confirmation")
+            identity = "pending-" + digest([contract["epoch"], decision_id])
+            request_hash = digest([verdict_id, workers, rationale, contract])
+            events = self.ledger.history()
+            for event in events:
+                data = event["data"]
+                if event["kind"] == "confirmation_started" and data["adoption"] == identity:
+                    if data["request_hash"] != request_hash:
+                        raise ValueError("Confirmation decision id is bound to different inputs")
+            previous = self._confirmation_receipt(identity)
+            if previous and (
+                not previous["confirmed"]
+                or any(
+                    e["kind"] == "adoption" and e["data"].get("confirmation_id") == identity
+                    for e in events
                 )
-            split = self._confirmation_split()
-            parent = adoption["data"]["parent"]
-            before = self._measurement_run(parent, split, workers, reuse_only)
-            after = self._measurement_run(version, split, workers, reuse_only)
-            aggregate = self._aggregate(
-                compare(self._private_complete(before), self._private_complete(after), "mean")
-            )
-            passed = confirmation_passes(aggregate, contract)
+            ):
+                return previous["aggregate"]
+            self._ensure_evolving()
             verdict = next(
-                e["data"]
-                for e in events
-                if e["kind"] == "verdict" and e["data"]["id"] == adoption["data"]["verdict_id"]
+                (
+                    e["data"]
+                    for e in events
+                    if e["kind"] == "verdict" and e["data"]["id"] == verdict_id
+                ),
+                None,
             )
-            noise = next(
-                e["data"]
-                for e in events
-                if e["kind"] == "noise" and e["data"]["noise_id"] == verdict["noise_id"]
+            if verdict is None or verdict["verdict"] not in {"promote", "adopt-no-harm"}:
+                raise ValueError("Confirmation requires a passing public verdict")
+            proposal = next(
+                item for item in self.proposals() if item["id"] == verdict["proposal_id"]
             )
-            _, noise_rows = self._complete(noise["run_id"])
-            secondary = self._secondary_guards(
-                self._private_complete(before), self._private_complete(after), noise_rows
-            )
-            aggregate["secondary_guards"] = secondary
-            passed = passed and secondary["passed"]
-            aggregate["verdict"] = "confirmed" if passed else "not_confirmed"
-            self.ledger.append(
-                "confirmation",
-                {
-                    "adoption": identity,
-                    "version": version,
-                    "parent": parent,
-                    "proposal_id": adoption["data"]["proposal_id"],
-                    "confirmed": bool(passed),
-                    "aggregate": aggregate,
-                    "contract_hash": digest(contract),
-                    "private_literal_match": self._private_audit(parent, version, split),
-                },
-            )
+            if proposal["parent"] != self.current():
+                raise ValueError("Confirmation requires the current proposal parent")
+            if previous:
+                aggregate = previous["aggregate"]
+            else:
+                choice = {**proposal, "proposal_id": proposal["id"], "verdict_id": verdict_id}
+                aggregate = self._measure_confirmation(
+                    identity,
+                    choice,
+                    contract,
+                    workers,
+                    False,
+                    request_hash=request_hash,
+                    check_budget=check_budget,
+                )
+            if check_budget is not None:
+                check_budget()
+            if aggregate["verdict"] == "confirmed":
+                self._adopt_verified(verdict_id, rationale, confirmation_id=identity)
             return aggregate
+
+    def _measure_confirmation(
+        self,
+        identity: str,
+        choice: dict[str, Any],
+        contract: dict[str, Any],
+        workers: int,
+        reuse_only: bool,
+        *,
+        request_hash: str | None = None,
+        check_budget: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """Charge one opening and persist a private receipt under the decision lock."""
+        events = self.ledger.history()
+        openings = [e["data"] for e in events if e["kind"] == "confirmation_started"]
+        parent, version = choice["parent"], choice["version"]
+        if not any(item["adoption"] == identity for item in openings):
+            if len(openings) >= contract["confirmation_wear_budget"]:
+                raise ValueError("Confirmation wear budget exhausted; start a fresh epoch")
+            opening = {"adoption": identity, "version": version}
+            if request_hash is not None:
+                opening["request_hash"] = request_hash
+            self.ledger.append("confirmation_started", opening)
+        split = self._confirmation_split()
+        before = self._measurement_run(parent, split, workers, reuse_only)
+        if check_budget is not None:
+            check_budget()
+        after = self._measurement_run(version, split, workers, reuse_only)
+        left, right = self._private_complete(before), self._private_complete(after)
+        aggregate = self._aggregate(compare(left, right, "mean"))
+        verdict = next(
+            e["data"]
+            for e in events
+            if e["kind"] == "verdict" and e["data"]["id"] == choice["verdict_id"]
+        )
+        noise = next(
+            e["data"]
+            for e in events
+            if e["kind"] == "noise" and e["data"]["noise_id"] == verdict["noise_id"]
+        )
+        _, noise_rows = self._complete(noise["run_id"])
+        secondary = self._secondary_guards(left, right, noise_rows)
+        aggregate["secondary_guards"] = secondary
+        literal_match = self._private_audit(parent, version, split)
+        passed = confirmation_passes(aggregate, contract) and secondary["passed"]
+        # Manual confirmations historically record the audit for operator review.
+        if request_hash is not None and literal_match:
+            passed = False
+        aggregate["verdict"] = "confirmed" if passed else "not_confirmed"
+        self.ledger.append(
+            "confirmation",
+            {
+                "adoption": identity,
+                "version": version,
+                "parent": parent,
+                "proposal_id": choice["proposal_id"],
+                "confirmed": bool(passed),
+                "aggregate": aggregate,
+                "contract_hash": digest(contract),
+                "private_literal_match": literal_match,
+            },
+        )
+        return aggregate
 
     def ledger_revert(self, reason: str) -> dict[str, Any]:
         """Append a revert of current to its adoption parent; preserve all history.
@@ -471,7 +571,7 @@ class Coordinator:
             data = adoption["data"]
             failed = any(
                 e["kind"] == "confirmation"
-                and e["data"]["adoption"] == adoption["hash"]
+                and e["data"]["adoption"] == data.get("confirmation_id", adoption["hash"])
                 and not e["data"]["confirmed"]
                 for e in self.ledger.history()
             )
@@ -502,6 +602,11 @@ class Coordinator:
         The open event is committed before execution. Failure still consumes the
         opening. No adoption, revert or further public arm is allowed afterwards.
         """
+        return self._final_measure(workers)
+
+    def _final_measure(
+        self, workers: int, *, check_budget: Callable[[], None] | None = None
+    ) -> dict[str, Any]:
         if type(workers) is not int or not 1 <= workers <= 256:
             raise ValueError("workers must be in [1, 256]")
         with file_lock(self.state / "decision.lock"):
@@ -521,6 +626,8 @@ class Coordinator:
                 current, initial = self.current(), self._epoch()["initial"]
                 self.ledger.append("final_open", {"version": current, "initial": initial})
             before = self._measurement_run(initial, "final", workers, False)
+            if check_budget is not None:
+                check_budget()
             after = self._measurement_run(current, "final", workers, False)
             result = self._aggregate(
                 compare(self._private_complete(before), self._private_complete(after), "mean")

@@ -20,13 +20,14 @@ INSTRUCTIONS = (
     "editable files, tasks and a frozen scorer. Every tool takes `config`, the scenario YAML "
     "path on this host; the first call on a new scenario creates its workspace and freezes "
     "the task splits. A version is a SHA-256 snapshot of the editable files; an arm (run) "
-    "scores one version on the diagnosis or selection split. Typical loop: scenario_describe "
-    "and version_current; run_launch the base on diagnosis and read failure_cards; edit and "
-    "version_create; proposal_create; run the base with repeats >= 2 on selection and call "
-    "noise_estimate; run parent and candidate (run_interleaved); compare_paired; gate_check. "
-    "Runs execute scenario tasks and may cost money; every other tool is local. Records are "
-    "append-only. Adoption, confirmation, reverts and final measurement belong to the "
-    "separate operator profile."
+    "scores one version on the diagnosis or selection split. In a managed META epoch use "
+    "meta_status to find the current step and meta_submit to stage a batch during propose. "
+    "The operator controls meta_start, meta_resume, meta_review and meta_final. These can run "
+    "tasks and cost money. Only authorize meta_final after explicit human approval. For manual "
+    "epochs use scenario_describe, version_current, run_launch, failure_cards, version_create, "
+    "proposal_create, noise_estimate, run_interleaved, compare_paired and gate_check. Manual "
+    "runs and measurements can also cost money. Adoption, confirmation, reverts and final "
+    "measurement belong to the separate operator profile."
 )
 
 
@@ -82,13 +83,13 @@ async def serve(config: str | None = None, *, profile: str = "improver") -> None
 
         server = Server(
             "evokit",
-            version="0.1.0",
+            version=version("dsh-evokit"),
             instructions=INSTRUCTIONS,
             on_list_tools=list_modern,
             on_call_tool=invoke_modern,
         )
     else:
-        server = Server("evokit", version="0.1.0", instructions=INSTRUCTIONS)
+        server = Server("evokit", version=version("dsh-evokit"), instructions=INSTRUCTIONS)
         server.list_tools()(list_tools)
         server.call_tool()(invoke)
 

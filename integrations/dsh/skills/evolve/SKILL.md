@@ -1,101 +1,110 @@
 ---
 name: evolve
-description: Improve editable system artifacts through evokit proposals, paired experiments, noise-aware gates and append-only lineage. Use with an onboarded evokit scenario.
+description: Analyze public failures and propose changes to editable artifacts in an onboarded evokit scenario. Use for managed META candidate batches or experiments in an existing manual epoch.
 metadata:
-  version: 0.1.4
+  version: 0.1.6
 ---
 
-# Evolve a system
+# Improve an evokit system
 
-META decides; the improver analyzes and proposes. Use the `meta` skill for the
-epoch contract, generation plans, adoption, confirmation reverts, budget, stopping
-and the final measurement. Delegated improvers never make those decisions.
+## Summary
 
-Use the scenario's `config` path with every tool. `scenario_describe` explains
-editable scope, task counts, budgets and the domain primer. `version_current`
-and `ledger_history` establish the current base and earlier attempts. The host
-supplies the improver; these instructions do not require a particular agent.
-Inspect the available tools (`evokit tools --config PATH`). For an HB workspace,
-use `records_query` to compare tasks, groups, outcomes, proposal versions and
-adoption generations, including `flipped_between: [parent, child]`. Use
-`failures_similar` to find related earlier mechanisms before proposing. These
-capabilities are absent for files storage; the generation loop below works on both.
-Neither tool can query private confirmation or final records.
+Use the improver profile and pass the scenario YAML path as `config` on every
+call. Start with `scenario_describe` for the editable scope, task counts and
+domain primer. Read `meta_status` to learn the current phase, step ID and base.
+Prefer managed META for new campaigns. If it has never started, ask the operator
+to start it using the `meta` skill, or follow the manual loop only when the
+campaign is known to be manual. A status error alone does not grant permission
+to launch tasks.
 
-## Generation loop
+## Diagnose and design candidates
 
-1. Read the full failure index with `failure_cards` on a diagnosis run. Do not
-   reason from a few attractive examples. Cluster failures by mechanism, then
-   read original traces through their archived pointers. Keep task identities
-   and observed answers out of every editable artifact, including derived files.
-2. Read the measured selection noise threshold before proposing. State the
-   predicted net score-sum effect and threshold in the same units, and whether
-   the effect is detectable on this selection set. If noise is unmeasured, request
-   incumbent repeats first. If the effect does not exceed the threshold,
-   propose a stronger mechanism or state that more tasks or repeats are needed.
-   Write distinct, falsifiable hypotheses. Cite prior attempts only from
-   `proposal_list` / `ledger_history` records with their ids, or use null when
-   no related record exists. Each proposal names target files, a generic mechanism,
-   a falsification criterion and what differs from its cited prior. Verify that
-   the failing tasks actually load the artifact, including its language and stage.
-   Name the specific public failing tasks expected to flip and the trace changes
-   that would demonstrate the mechanism in the proposal record. Edit in a candidate checkout,
-   inspect the full diff for task, fixture, repository and expected-output literals,
-   and remove them before claiming genericity. Keep task evidence in records.
-   then use `version_create` and `proposal_create`. Each proposal pins this
-   playbook's content version. Improve the playbook as a separate level-1 artifact
-   using the same evidence discipline, preserving system/scorer anchors.
-3. Smoke each candidate with `run_launch(smoke=true)` (two tasks when available).
-   Fix execution errors before buying a full experiment. A completed result is
-   never rerun on resume: pass the original run id and exact arm parameters.
-4. Repeat the incumbent on selection with `repeats >= 2`; use `noise_estimate`.
-   Measure noise before setting thresholds. Small apparent gains can be noise.
-   Run a same-window incumbent control because providers drift over time.
-5. Launch candidate arms in parallel using distinct run ids; use task workers
-   appropriate to the host and budget. A host can pin one arm per machine when
-   orchestration supports it. Keep a launched arm on its original machine and
-   inputs. Reuse stage replay only when the scenario declares complete cache keys;
-   a changed dependency must invalidate its stage. Cached upstream cost is zero.
-6. Wait for completion via `run_status`; inspect `run_results` and original traces.
-   Use `compare_paired` on identical selection tasks and repeats. Choose `majority`
-   for binary votes (ties fail), or `mean` for scores, explicitly. Review fixes,
-   breaks, group tables, costs and latency, including failures of the hypothesis.
-   Check the predicted task flips against original traces for the stated mechanism.
-7. `gate_check` enforces anchors, public instance guards, holdout isolation, budgets and
-   a measured threshold. Attest `generic=true` only after reviewing the mechanism.
-   `adopt-no-harm` also requires a concrete rationale. Report a passing verdict to META for
-   `ledger_adopt` in the operator profile. Recommend promising runner-ups for META
-   to queue with `ledger_adopt(queue=true)` and retest them against the next base
-   through a new proposal. Earlier scores do not establish performance on a changed base.
+1. Read the complete `failure_cards` index for the diagnosis run. Cluster by
+   mechanism. Check representative original traces through their archived
+   pointers and compare with correct controls that share the same features.
+   Verify which artifact, language and stage the runner actually loads.
+2. Inspect `ledger_history` and `proposal_list` for prior attempts, measured
+   selection noise and the current lineage. On HB, `records_query` supports
+   comparisons including `flipped_between: [parent, child]`.
+   `failures_similar` retrieves related earlier failures. Both are optional.
+3. Choose distinct, falsifiable mechanisms. Predict the net change in summed
+   per-task selection scores. Compare it with the measured threshold when
+   available. Explain which public failures should change and what their traces
+   should show. Keep task evidence in records and out of editable artifacts.
+4. Prepare each candidate independently against the exact current base.
+   Inspect the diff for task IDs, fixture strings, labels, expected answers and
+   leaks in examples, memories or generated files. Change the generator when
+   it owns the rows. Check that the system supports any settings you use.
+   A passing literal scan cannot establish that a change generalizes.
 
-## Constraints and lessons
+## Submit to managed META
 
-- Diagnosis supports analysis; selection decides adoption. Confirmation (the
-  backward-compatible `holdout` role) is operator-only and decides keep-or-revert
-  of the already chosen adoption under the anchored rule. It never chooses
-  proposals. Improvers see only the not-confirmed bit, never private task ids,
-  scores, outputs or traces. META owns its wear budget (default 4 decisions).
-- Final is a separate optional split opened once, with human approval, by META
-  at the end. It decides nothing. Without final tasks, use a fresh-task epoch.
-  Split assignments, scorer and contract stay anchored within the epoch.
-- Prefer a generic mechanism over an instance patch even when scores tie. Leak
-  checks cover derived examples, memories, lookup tables and other artifacts.
-  Literal scans are a backstop, not a proof against encoded or semantic leaks.
-- Separate bug fixes from behavior changes. A defect in implementation can merge
-  after review and focused tests; a change to system behavior needs paired
-  evidence. If it changes scoring or frozen support, begin a new epoch.
-- Keep records minimal and sufficient: proposals, arms, outcomes, verdicts and
-  rationale. Do not add reservations or elaborate approval machinery.
-- Replay, caching and cheap counterfactuals multiply iteration capacity. Verify
-  cache identity and cost attribution; do not count stale results as an improvement.
-- Use `meta_metrics` to examine acceptance rate, prediction error and gain per
-  cost. META reads the operator-only confirmation rate; the improver receives
-  only each proposal's `not_confirmed` bit. Avoid optimizing proposal count alone.
+The trusted host may hand you this step through `evokit run` with `--agent mcp`.
+Work through the bound improver connection. During `propose`, read
+`diagnosis_run` and `base` from `meta_status`. Use `version_files` with
+`version` set to that base for the exact public editable text. Request a subset
+of `paths` if needed. If the input exceeds the tool's limits, tell the operator
+which files you need. Keep the host's private workspace inaccessible.
 
-## Stop rules
+Submit one complete batch with `meta_submit(step_id, candidates)`. Meet the campaign's
+`min_proposals` requirement, which defaults to four. Each candidate needs a
+distinct mechanism and a distinct snapshot. Send a `patch` with a unified Git
+diff against `base` and a `proposal` with these five fields.
 
-Set an experiment budget and a stagnation window before a generation. Stop when
-the remaining budget cannot fund a smoke plus a matched comparison, when the
-latency/cost ceiling is reached, or when successive generations yield no generic
-gain above measured noise. Record why, leave runner-ups queued, and preserve
-failed proposals. Do not lower the gate merely to force another adoption.
+| Field | What to send |
+| --- | --- |
+| `targets` | Exact editable paths covering every changed file |
+| `mechanism` | Why this change should help unseen tasks |
+| `predicted_effect` | Finite numeric prediction in net score-sum units |
+| `falsification` | Observable result that would disprove the hypothesis |
+| `prior` | An object with `attempt` set to an earlier proposal ID or null, and `difference` explaining what changed |
+
+Use the current step ID returned by the controller. After a lost response or
+stale submission, read `meta_status` again. A changed base requires new patches
+and fresh predictions. The controller stages the batch locally and records the
+playbook version. Hand off the staged proposals for independent operator review.
+Do not supply scores, verdicts or a next phase.
+
+When the phase is `review`, wait for the operator. If execution was interrupted,
+report the current state to the operator for `meta_resume`. For `blocked`,
+`stopped` or `finalized`, report the outcome and stop. Only the controller can
+run experiments, evaluate gates, confirm a selection winner and move the base.
+Use `run_results`, `compare_paired` and the public ledger to understand measured
+fixes, breaks, group effects, costs and latency.
+
+## Manual loop for existing manual epochs
+
+Use the following tools only outside managed META, within the operator's
+existing execution authorization and budget.
+
+1. Verify the current base with `version_current`. Make sure the operator has
+   established the contract before any arm. Measure incumbent selection noise
+   with at least two repeats and `noise_estimate`.
+2. Apply the diagnosis and proposal guidance above. Create a snapshot with
+   `version_create` and record the five fields with `proposal_create`.
+   Smoke each candidate with `run_launch(smoke=true)` before buying a full arm.
+   Investigate execution errors before proceeding.
+3. Pair full candidate arms with the incumbent on identical tasks and repeats.
+   Use `run_interleaved` for same-window comparisons when providers may drift.
+   Keep an interrupted arm on its original machine and inputs. Resume only
+   with the original run ID and parameters after checking its status and costs.
+4. Inspect `run_results` and `compare_paired`. Use `majority` for binary votes
+   with ties counting as failure or `mean` for scores. Check the original
+   traces of fixes and breaks against the prediction.
+5. Use `gate_check` with measured noise. Attest `generic=true` only after
+   reviewing the mechanism. An `adopt-no-harm` verdict needs a concrete benefit
+   such as lower cost. Report passing verdicts and runner-ups to the operator
+   for `ledger_adopt`. Retest queued ideas on a changed base.
+
+## Evidence boundaries
+
+Diagnosis explains failures and selection chooses a candidate. Confirmation
+checks only that candidate against its parent. Respect the `not_confirmed` bit
+and leave private tasks, scores, outputs and traces sealed. The separate final
+measurement requires explicit human approval and ends tuning.
+
+Use stage replay only when dependencies and costs are accounted for. Separate
+implementation fixes from changes to measured behavior. A change to the scorer
+or frozen support requires a new epoch. Track prediction error, acceptance and
+gain per cost with `meta_metrics`. Revise this playbook at epoch boundaries
+using that evidence. Report unknown costs or integrity failures to the operator.

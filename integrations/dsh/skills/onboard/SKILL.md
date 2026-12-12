@@ -5,6 +5,14 @@ description: Onboard an existing repository as an evokit scenario by finding edi
 
 # Onboard a system
 
+## Summary
+
+Use this workflow for a system with repeatable, scored tasks. For a standalone
+deliverable, the trusted host can use `evokit run` with a goal and an agent,
+omitting `--config`. Keep that task separate from scored META campaigns.
+
+## Define the scenario
+
 Help the operator connect an existing system to evokit. Keep its language,
 runtime, scorer and deployment conventions. The three required pieces are
 editable file globs, stable JSON tasks and a runner that returns a measured
@@ -12,11 +20,11 @@ outcome, reason and cost. No model-provider or database interface is required.
 
 Inspect the repository's instructions and existing test/evaluation commands.
 Identify the run command and the independent scoring boundary. Ask the operator
-only for missing decisions: editable scope, task source, success criterion and
-execution budget. Propose concrete globs that exclude scorers, labels, task data,
+for any missing decisions about editable scope, task source, success criterion
+or execution budget. Propose concrete globs that exclude scorers, labels, task data,
 credentials and frozen environment configuration. Do not invent a success score.
 
-Run `evokit init --help`, then scaffold in a small scenario directory. For example:
+Run `evokit init --help`, then scaffold in a small scenario directory. The command below uses Node.
 
 ```console
 evokit init ./evolution --editable "prompts/*.md" --tasks ./public-tasks.json --command-argv node run-and-score.mjs
@@ -29,28 +37,47 @@ inside the scenario root, or pin external dependencies explicitly. Verify that
 the runner reads EVOKIT_TASK_FILE, uses EVOKIT_VERSION_DIR and writes one Result
 JSON to EVOKIT_RESULT_FILE. Trace files must remain inside its isolated checkout.
 
-Run `evokit doctor --config ./evolution/scenario.yaml` first. This freezes/checks
-normal epoch anchors but does not execute the runner. Review counts, edit scope,
-public-literal leak scans and confirmation/final isolation. Do not treat skipped checks as
-passes. Keep labels and confirmation/final sources outside the agent's filesystem access
-when confidentiality is required; evokit is not an OS sandbox.
+Run `evokit doctor --config ./evolution/scenario.yaml` first. This checks the
+epoch anchors without executing the runner. Review counts, edit scope, public
+literal scans and split isolation. Skipped checks remain incomplete. Keep
+labels and private task sources outside an untrusted agent's filesystem access.
+The host must provide isolation.
 
-With the operator's existing execution authorization and budget, use `doctor
---run --labels ./calibration.json` for two public diagnosis tasks twice plus any
-additional explicitly labeled public tasks once. Labels map public ids to human
-verified expected scores. Never supply or query confirmation/final labels. Inspect scorer
-agreement, outcome stability, reported cost units and task time. Missing cost
-units remain unknown. Stop on execution/accounting errors; do not retry paid work
-or weaken the scorer to make readiness pass.
+## Preserve a fresh epoch for managed META
 
-Run a two-task smoke through the normal tools: obtain `version_current`, then
-`run_launch` with that version, `split=diagnosis`, `smoke=true`, `workers=1`,
-`wait=true`; read `run_results`. Use an args file for PowerShell. Keep the run id
-after uncertain transport and resume the same run instead of launching a duplicate.
-Do not start provider-backed work without existing authorization.
+Before delegating to DSH, have the operator set `EVOKIT_CONFIG` to the absolute
+scenario YAML path in the native plugin environment. Get the base ID from
+`version_current` and verify that `version_files` shows only public editable text.
+Recheck globs if those files include sensitive data. Keep the campaign workspace
+free of prepared arms, including a smoke or `doctor --run`. Once META starts, plain
+`doctor` checks the current snapshot and direct execution is disabled.
 
-Hand off the config path, editable scope, task/split counts, scorer identity,
-calibration result, observed costs and unresolved checks. Suggest repeated
-incumbent selection controls and `noise_estimate` before using `evolve`.
-Holdout remains operator-only post-adoption measurement. Onboarding does not
-authorize evolution, promotion, deployment or additional spending.
+The operator starts the campaign with `evokit run` using `--config`,
+`--contract` and `--agent mcp`, or calls `meta_start` directly.
+Either path anchors the contract and can begin paid work.
+
+For calibration, use a separate copy of the scenario with a fresh workspace.
+Check that the copy's `workspace` and any named HB storage point away from the
+campaign. With existing execution authorization and budget, run the following
+in the calibration copy.
+
+```console
+evokit doctor --config scenario.yaml --run --labels ../calibration.json
+```
+
+Use only human-verified public task IDs and scores for calibration. The check
+runs two public diagnosis tasks twice plus any other labeled public tasks once.
+Inspect agreement, stability, cost units and task time. Every managed invocation
+must report the chosen budget unit. Missing costs are unknown. Stop on execution
+or accounting errors and reconcile uncertain work before retrying.
+
+For a separate manual smoke, use `version_current` and then `run_launch` with
+that version, `split=diagnosis`, `smoke=true`, `workers=1` and `wait=true`.
+Inspect `run_results`. Preserve the run ID across interruptions.
+
+Hand off the campaign config path, editable scope, task counts per split, scorer
+identity, calibration evidence, costs and unresolved checks. Tell the operator
+which cost unit every invocation reports and what upper bound is supported for
+`max_task_cost`. The `meta` skill covers the contract, managed workflow and
+existing manual epochs. Onboarding alone grants no authority to spend, adopt
+changes or deploy them.

@@ -2,17 +2,20 @@
 
 CLI commands and MCP tool names share the transport-neutral dispatcher
 `evokit.tools.call_tool(name, arguments, profile="improver")`. Both transports
-validate the same closed JSON schemas and invoke Workspace. MCP uses the official
-SDK over stdio; stdout contains only protocol messages.
+validate the same closed JSON schemas and invoke the Python META controller or
+Workspace. MCP uses the official SDK over stdio. Stdout contains only protocol messages.
 
-The default **improver** profile exposes 16 base tools plus HB capabilities when
-bound to HB. The **operator** profile additionally exposes `ledger_adopt`,
+The trusted host also provides [run, status, decide and resolve](run.md).
+These CLI commands manage workflows and are absent from MCP.
+
+The default **improver** profile exposes 19 base tools, including `meta_status`
+and `meta_submit`, plus HB capabilities when bound to HB. The **operator** profile
+adds `meta_start`, `meta_resume`, `meta_review`, `meta_final`, `ledger_adopt`,
 `contract_record`, `contract_read`, `confirm_adoption`, `ledger_revert` and
-`final_measure`. META owns this profile. Improvers cannot invoke operator tools
-by guessing their names. Profiles are selected by the host process, not a model
-tool argument. Keep shell/filesystem authority separate where confidentiality is
-required. Existing clients that made adoption decisions must explicitly select
-operator; original tool names and schemas remain available there.
+`final_measure`. The host selects the profile. Improvers cannot invoke operator
+tools by guessing their names or adding a profile argument. Give untrusted
+improvers access only to an improver server bound to the intended config. A
+client with arbitrary shell access could launch an operator process itself.
 
 ```console
 evokit tools --profile operator
@@ -20,7 +23,7 @@ evokit mcp --profile operator --config scenario.yaml
 ```
 
 Agent Plugins and the DSH bundle start the default improver MCP profile. Register
-a separate operator server for META; never give it to delegated improvers.
+a separate operator server for META. Keep that server private to the operator.
 
 Every tool takes `config`, the YAML scenario path. CLI convenience `--config PATH`
 adds that argument to the JSON object supplied by `--args`. Paths are resolved on
@@ -35,9 +38,10 @@ For PowerShell 5.1, prefer `--args-file arguments.json` to avoid native argument
 quote rewriting. The file contains the same JSON object; UTF-8 with or without a
 BOM is accepted. `--args` and `--args-file` are mutually exclusive. All tool outputs
 are JSON. CLI validation/domain errors exit 2 and put a JSON error on stderr. MCP
-reports tool errors through `isError`; inspect it before consuming content. A tool
-does not silently accept unknown arguments. No tool returns confirmation/final task identities, per-task scores, outputs or
-traces. Operator confirmation requires an adoption; final requires its single open.
+reports tool errors through `isError`. Inspect it before consuming content.
+Tools reject unknown arguments and withhold confirmation and final task
+identities, per-task scores, outputs and traces. Managed META confirms a
+candidate before adoption. Manual `confirm_adoption` measures a prior adoption.
 
 `run_results` and `failure_cards` accept optional zero-based `offset` and positive
 `limit` arguments. Omit them to retain the complete-list behavior. Start large
@@ -57,15 +61,81 @@ the epoch; after that, read-only tools change no workspace file.
 
 | Annotation | Tools |
 | --- | --- |
-| Read-only (`readOnlyHint`) | scenario_describe, version_current, version_diff, run_status, run_results, compare_paired, proposal_list, ledger_history, meta_metrics, contract_read, records_query |
-| Writes, append-only | version_create, noise_estimate, proposal_create, gate_check, ledger_adopt, contract_record, ledger_revert |
+| Read-only (`readOnlyHint`) | scenario_describe, version_current, version_diff, version_files, run_status, run_results, compare_paired, proposal_list, ledger_history, meta_metrics, meta_status, contract_read, records_query |
+| Writes, append-only | version_create, noise_estimate, proposal_create, gate_check, ledger_adopt, contract_record, ledger_revert, meta_submit |
 | Writes, idempotent (`idempotentHint`) | failure_cards and failures_similar (overwrite the stored card index), run_interleaved (a repeat resumes), confirm_adoption (a completed decision is returned again) |
-| Executes scenario tasks (`openWorldHint`) | run_launch, run_interleaved, confirm_adoption, final_measure |
-| Destructive (`destructiveHint`) | final_measure: it closes the epoch to further evolution |
+| Can execute scenario tasks (`openWorldHint`) | run_launch, run_interleaved, confirm_adoption, final_measure, meta_start, meta_resume, meta_review, meta_final |
+| Destructive (`destructiveHint`) | final_measure and meta_final close the epoch to further evolution |
 
 Writes append records and may move the current pointer; none rewrites history.
 Tasks run the scenario's own code, which may call external services and cost
-money; all other tools work on local state only.
+money. All other tools work on local state only.
+
+## Managed META workflow
+
+Start a fresh epoch with `meta_start` to put Python in charge of the experiment.
+The controller owns the current base, runs, gates, confirmation and adoption.
+Workspace refuses independent changes to this lifecycle, even through manual
+operator tools. Existing manual epochs can continue using their original tools.
+
+| Tool | Profile | Arguments besides config | Effect |
+| --- | --- | --- | --- |
+| meta_start | Operator | contract, max_generations?=1, min_proposals?=4, workers?=1, max_task_cost?=1.0 | Anchor the contract and run until the next input or stop |
+| meta_status | Both | None | Read public state without running tasks. Fails before start |
+| meta_submit | Both | step_id, candidates | Validate and stage the full proposal batch locally for review. No task execution |
+| meta_review | Operator | step_id, approvals | Record the review and drive evaluation until the next input or stop |
+| meta_resume | Operator | None | Continue interrupted work, repeat the pending input request or retrieve the completed final measurement |
+| meta_final | Operator | step_id | Authorize the one-time final opening after stopping. Returns the aggregate in `measurement` |
+
+Use the [contract format below](#operator-decisions) for `meta_start`. Choose a
+`budget.unit` that every scenario result reports in `cost`. Set `max_task_cost`
+to a positive upper bound per invocation in that unit. Include smoke tests,
+repeats and private runs when estimating your total and per-generation budgets.
+META checks the cost of all approved smokes and selection repeats together
+before accepting a review. If the batch exceeds the remaining budget, the
+operator can approve fewer candidates at the same step. Confirmation and
+final measurement have separate checks against the same limits.
+If the next run cannot fit, META stops with `reason: budget`. Missing or excess
+reported costs and unresolved partial runs can block the workflow. External
+services may already have charged for work when a task reports its cost.
+
+The returned state includes `phase`, `step_id`, `generation` and `base`.
+At an input step, `waiting_for` is `improver`, `operator` or `final`. Use the
+current `step_id` for each submission, review or final approval. A stale ID
+cannot advance the workflow. After losing a response, read `meta_status` before
+deciding whether to submit again or have the operator call `meta_resume`.
+
+1. During `propose`, inspect public evidence such as `diagnosis_run` using
+   `failure_cards`. Submit at least `min_proposals` candidates in one array.
+   Each item contains a `patch` (unified Git diff against `base`) and a
+   [proposal](#analysis-and-proposals). The mechanisms and resulting snapshots
+   must be distinct within the batch. Do not submit a phase, score or verdict.
+2. During `review`, the operator inspects the staged `proposals` using
+   `version_diff` on each proposal's `version` against `base`. Approve only
+   changes that generalize. Each approval must cite a unique ID from this batch.
+   The controller evaluates the approved candidates and decides which changes
+   qualify. Omitted candidates are rejected.
+3. At `stopped`, the operator may call `meta_final` with explicit human approval
+   if a final split was reserved and the budget permits. `finalized` records
+   completion. Save `measurement` from the operator response. Public status
+   excludes this aggregate. A `blocked` workflow cannot advance.
+
+Example arguments for `meta_review` follow. Copy the IDs from the review step.
+Supply `"approvals": []` to reject the entire batch.
+
+```json
+{
+  "step_id": "<current step_id>",
+  "approvals": [
+    {"proposal_id": "<id>", "rationale": "The same threshold applies to every group."}
+  ]
+}
+```
+
+The equivalent Python methods on `evokit.meta.Meta(workspace)` are `start`,
+`status`, `submit`, `review`, `resume` and `final`. The host owns the Workspace
+and closes it after use. See the [scripted example](../examples/managed_meta.py)
+for a complete generation with a Python worker.
 
 ## Scenario and versions
 
@@ -75,14 +145,18 @@ money; all other tools work on local state only.
 | version_current | None | `{version}`: current SHA-256 id |
 | version_create | directory?, patch?, parent? | `{version,parent,changed}` |
 | version_diff | parent, child | `{parent,child,changed,diff}` |
+| version_files | version, paths? | Editable UTF-8 files by exact relative path. At most 512 KiB combined |
 
 `version_create` defaults directory to the original scenario checkout and parent
 to current. `patch` is a unified Git-compatible patch string, applied to a temporary
 parent checkout, mutually exclusive with directory. Candidate directories must
 contain unchanged frozen supporting files. Editable additions/deletions are allowed.
-Diffs verify content digests before rendering. No adoption happens automatically.
+Diffs verify content digests before rendering. Creating a version leaves the base unchanged.
 
-Python mappings: `Workspace.describe/current/create_version/diff`. The additional
+Omitting `paths` requests the entire editable snapshot. Keep secrets out of editable
+files. A filename check cannot tell whether ordinary text contains confidential data.
+
+Python mappings: `Workspace.describe/current/create_version/diff/version_files`. The additional
 SDK method `materialize(version, destination)` writes one version into a new
 directory and refuses to overwrite an existing destination.
 
@@ -216,7 +290,7 @@ Legacy `holdout` measurement counts remain for SDK compatibility.
 The public instance scan uses diagnosis/selection task ids and scenario-declared
 public literals/gold_strings. It checks introductions, not deletions, with word
 boundaries; numeric/short ids require quoted references. Private confirmation ids and
-private_literals are audited after adoption in the operator-only measurement
+private_literals are audited during confirmation in the operator-only measurement
 record. Their match status cannot affect public gate responses, which would leak
 secret membership. Do not put private labels in public literal declarations.
 
@@ -226,7 +300,7 @@ route through confirmation, including rule and wear accounting.
 
 ## Operator decisions
 
-Each command below requires `--profile operator` (or an operator MCP server).
+These manual decisions require `--profile operator` (or an operator MCP server).
 The equivalent Workspace method has the same name.
 
 | Tool | Arguments besides config | Result |
@@ -256,20 +330,22 @@ are captured automatically; no task ids are accepted in this argument.
 The rule passes if paired net is at least min_net and all cost/latency guards
 pass. Use a nonpositive min_net for a pre-chosen noise margin. An unbounded ratio
 (JSON null) fails its guard. Missing cost units are zero, with zero/zero ratio 1.
-Contract changes after work starts fail; start a new epoch. Budgets and the
-stagnation window record META's stopping plan; they do not start a scheduler.
+Contract changes after work starts fail. Start a fresh epoch to change the plan.
+Manual `contract_record` only records the budget and stagnation window.
+Managed `meta_start` enables enforcement by the controller.
 
-Confirmation measures current child versus its adoption parent once per adoption.
+Manual confirmation measures the current child against its adoption parent once per adoption.
 Complete same-anchor measurements are reused. `reuse_only=true` forbids execution
 when retained measurements are missing. Each opening spends one wear slot, even
-on failure; retrying the same adoption resumes that slot. Completed decisions
+on failure. Retrying the same adoption resumes that slot. Completed decisions
 return their original aggregate without spending again. A failed verdict marks
-the proposal but does not move current: META calls ledger_revert with a reason.
-A revert always targets the current adoption's parent; initial cannot be reverted.
-All events append; no history is replaced.
+the proposal as unconfirmed and leaves the current pointer unchanged.
+The manual operator must call `ledger_revert` with a reason. Reverting appends
+a pointer change to the current adoption's parent and preserves history.
+The initial version cannot be reverted.
 
-Final requires a nonempty separately anchored split and a contract. META asks the
-human first. The opening commits before execution, can happen only once, and
+Final requires a nonempty separately anchored split and a contract. The operator
+must obtain human approval first. The opening commits before execution, can happen only once, and
 closes the epoch to further public arms/adoptions/reverts. A failure still consumes
 the opening. Final pairs current with the epoch starting version and decides
 nothing. Neither confirmation nor final exposes private run ids, group tables,
@@ -301,9 +377,10 @@ back up state, test on a copy, then call confirm_adoption with reuse_only=true.
   cache/confirmation/             separate measurement cache
 ```
 
-Integrations should call tools in their assigned profile through MCP or `call_tool`, not parse private
-epoch/run files. No host-specific agent API is required. Start `evokit mcp` using
-the package's installed environment; send config on each call. Use
+Integrations should call tools in their assigned profile through MCP or `call_tool`.
+Keep private epoch and run files inside the trusted host. Start `evokit mcp` using
+the package's installed environment and send config on each call. In managed
+epochs, submit proposals with `meta_submit`. In manual epochs, use
 `proposal_create` and `ledger_adopt` to preserve playbook and base provenance.
 Version ids, tool names, JSON result field names, and the three-piece Scenario
 contract are stable for v0. Internal filenames beyond this documented layout are
@@ -315,7 +392,7 @@ in the core.
 These two tools are available only for an HB workspace. List with
 `evokit tools --config scenario.yaml`; start bound MCP with
 `evokit mcp --config scenario.yaml`. Base tool names and onboarding remain the same.
-An unbound improver server advertises only the 16 base tools. A bound server rejects
+An unbound improver server advertises only the 19 base tools. A bound server rejects
 calls for a different config. Files mode rejects calls to HB tools.
 
 | Tool | Arguments besides config | Result |
