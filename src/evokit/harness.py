@@ -136,18 +136,18 @@ class Harness:
                 raise ValueError("Stale step or unexpected workflow input")
             return self._commit(self._next, self._advance(current, reply))
 
-    def resume(self) -> Step:
+    def resume(self, *, until: str | None = None) -> Step:
         """Drive automatic actions, preserving progress after each transition.
 
         Args:
-            None.
+            until: Optional checkpoint before which to pause, without executing it.
 
         Returns:
             Step: The next request for input or the terminal checkpoint.
         """
         with file_lock(self._lock, timeout=0):
             current = self.status()
-            while not current.waiting_for and not current.terminal:
+            while not current.waiting_for and not current.terminal and current.phase != until:
                 current = self._commit(self._next, self._advance(current, None))
             return current
 

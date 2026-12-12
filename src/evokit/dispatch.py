@@ -29,21 +29,31 @@ def dispatch(directory: Path, step_id: str, agent: Agent | None, request: dict) 
     Returns:
         dict: Untrusted worker reply for domain validation.
     """
+    from .controlled import ControlledAgent
+
     path = directory / (safe_name(step_id) + ".json")
     identity = digest(request)
+    controlled = isinstance(agent, ControlledAgent)
     with file_lock(path.with_suffix(".lock"), timeout=0):
         if path.exists():
             receipt = json.loads(path.read_bytes())
             if receipt["request"] != identity:
                 raise ValueError("Request differs from the original dispatch")
-            if "reply" not in receipt:
+            if "reply" in receipt:
+                return receipt["reply"]
+            # A controlled session has its own per-action receipts. Reenter only
+            # that exact session to recover without sending an uncertain call twice.
+            if not controlled or receipt.get("controlled") != agent.fingerprint:
                 raise ValueError(
                     f"Unresolved call at {step_id}. Reconcile it with evokit resolve before resuming."
                 )
-            return receipt["reply"]
         if agent is None:
             raise ValueError(f"Provide a {request.get('role', 'worker')} adapter to resume")
-        atomic_json(path, {"request": identity})
+        if not path.exists():
+            pending = {"request": identity}
+            if controlled:
+                pending["controlled"] = agent.fingerprint
+            atomic_json(path, pending)
         # A Python callback must not mutate the live checkpoint through borrowed references.
         reply = agent(json.loads(canonical(request)))
         return _record(path, identity, reply)

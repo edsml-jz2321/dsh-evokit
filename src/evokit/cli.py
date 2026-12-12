@@ -25,6 +25,9 @@ def main() -> None:
         "init",
         "doctor",
         "run",
+        "auto",
+        "studio",
+        "learn",
         "status",
         "decide",
         "resolve",
@@ -36,6 +39,8 @@ def main() -> None:
 
         try:
             result = run_cli(sys.argv[1:])
+            if result is None:
+                return
             print(json.dumps(result, indent=2, allow_nan=False))
             if any(c["status"] == "fail" for c in result.get("checks", {}).values()):
                 raise SystemExit(2)
@@ -46,7 +51,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="evokit")
     parser.add_argument(
         "command",
-        help="Tool name, run, status, decide, resolve, init, doctor, tools, mcp, export or import",
+        help="Tool name, auto, studio, run, learn, status, decide, resolve, init, doctor, tools, mcp, export or import",
     )
     parser.add_argument("internal", nargs="*")
     parser.add_argument("--config")

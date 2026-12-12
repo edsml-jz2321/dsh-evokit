@@ -38,6 +38,9 @@ with zipfile.ZipFile(wheel) as archive:
         assert f"{script} = evokit.cli:main" in console, script
     schema = json.loads(archive.read("evokit/proposal.schema.json"))
     jsonschema.Draft202012Validator.check_schema(schema)
+    for name in ("index.html", "app.js", "style.css"):
+        path = f"evokit/studio/{name}"
+        assert archive.read(path) == (root / "src" / path).read_bytes(), path
     for name in ("evolve", "onboard", "meta"):
         skill = archive.read(f"evokit/data/{name}.md")
         metadata = yaml.safe_load(skill.decode().split("---", 2)[1])

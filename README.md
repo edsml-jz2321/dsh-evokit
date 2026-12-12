@@ -16,6 +16,36 @@ Harness (DSH) plugin backed by MCP.
 **Source preview for 0.2.0.** Use this checkout for the new commands. Published
 0.1.11 packages support the manual workflow.
 
+## Start with one goal
+
+Use Python 3.11+, Git, uv and a configured Codex CLI. Model calls may incur
+charges. Choose the command line or open the private URL printed by Studio.
+
+```console
+uv run --frozen evokit auto "Build catalog.json with prices 1 through 12 for products A through L"
+uv run --frozen evokit studio
+```
+
+EvoKit plans the files, generates and audits objective checks, then drafts
+and tests the result. With enough checks, META evaluates revisions against
+the same baseline and requires hidden confirmation. Open the returned
+`output` directory or inspect and download files in Studio. A job in
+`review` needs your judgment. See [the one-goal walkthrough](docs/auto.md)
+for a free scripted demo, limits and recovery.
+
+To learn across similar jobs, configure a separate reviewer and start Studio
+with a task family. Subsequent submissions need only a goal and any inputs.
+
+```console
+uv run --frozen evokit studio --family reports --learn --reviewer claude
+```
+
+This opts into retaining task data and additional model calls. The first
+trial needs six comparable, eligible cases. New jobs use a changed strategy
+only after review and paired gains on both selection and hidden confirmation
+cases. Try the [cross-task example](examples/strategy_loop.py) without a key
+using `uv run --frozen python examples/strategy_loop.py`.
+
 ## Run a task
 
 With Python 3.11+, uv and a configured Codex CLI, run this from the checkout.
@@ -33,6 +63,9 @@ for an offline walkthrough, independent checks and bounded corrections.
 
 | Goal | Entry point |
 | --- | --- |
+| Generate and audit a scorer from a goal | [Automatic jobs](docs/auto.md) and [checks](docs/evaluation.md) |
+| Reuse validated strategies on future jobs | [Task families and training](docs/learning.md) |
+| Control worker tool requests and execution limits | [Controlled actions](docs/controlled.md) |
 | Produce text, code, configuration or a proposed patch | [TaskRun](docs/run.md) |
 | Improve prompts, skills, code or settings on stable tasks | [Campaign and META](docs/campaign.md) |
 | Connect Codex, Claude, Chat Completions, Python or a JSON program | [Agents](docs/agents.md) |

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en" class="theme-light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>EvoKit Studio</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <button class="skip">Skip to workspace</button>
+  <header class="topbar row">
+    <button id="toggle-jobs" class="quiet" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+      Tasks
+    </button>
+    <div class="brand row">
+      <svg viewBox="0 0 28 28" aria-hidden="true">
+        <path d="M6 6v16h13M6 14h11M6 6h13"/><circle cx="21" cy="6" r="2.5"/>
+        <circle cx="18" cy="14" r="2.5"/><circle cx="21" cy="22" r="2.5"/>
+      </svg>
+      EvoKit <span>Studio</span>
+    </div>
+    <span id="connection" class="status" role="status">Connecting</span>
+    <button id="refresh" class="icon quiet" aria-label="Refresh tasks" title="Refresh tasks">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/>
+      </svg>
+    </button>
+    <details class="appearance">
+      <summary class="icon" aria-label="Appearance" title="Appearance">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z"/>
+        </svg>
+      </summary>
+      <div class="popup">
+        <label>Mode
+          <select id="mode"><option>System</option><option>Light</option><option>Dark</option></select>
+        </label>
+        <label>Light theme
+          <select id="light">
+            <option value="light">Light</option><option value="color">Colorful</option>
+            <option value="anthropic">Warm</option><option value="utopia">Utopia</option>
+          </select>
+        </label>
+        <label>Dark theme
+          <select id="dark"><option value="dystopia">Dystopia</option><option value="dark">Dark</option></select>
+        </label>
+      </div>
+    </details>
+  </header>
+
+  <div class="shell">
+    <nav id="sidebar" aria-label="Tasks">
+      <button id="new-task">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
+        New task
+      </button>
+      <div class="row heading"><h2>Tasks</h2><span id="count"></span></div>
+      <p id="empty">Loading tasks…</p>
+      <div id="jobs"></div>
+    </nav>
+
+    <main id="workspace" tabindex="-1">
+      <noscript>Enable JavaScript to use this local workspace.</noscript>
+      <p id="network-error" class="error" role="alert" hidden></p>
+      <p id="message" class="error" role="alert" hidden></p>
+      <p id="pending" role="status" hidden></p>
+
+      <section id="composer" aria-labelledby="new-title">
+        <h1 id="new-title">New task</h1>
+        <p>Describe the result you need and how to check it.</p>
+        <form id="create" autocomplete="off">
+          <fieldset>
+            <div class="row heading">
+              <label for="goal">Goal</label>
+              <span id="length">0 / 8192</span>
+            </div>
+            <textarea id="goal" rows="7" required dir="auto" aria-describedby="disclosure"
+              placeholder="Write a one-page launch checklist in Markdown. Group the steps by owner and include a rollback plan."></textarea>
+            <ul id="attachments" aria-label="Attached text files" hidden></ul>
+            <div class="row toolbar">
+              <input id="files" type="file" multiple hidden>
+              <button type="button" id="attach">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m8 13 8-8a4 4 0 0 1 6 6L12 21A6 6 0 0 1 3 12L13 2M7 14a2 2 0 0 0 3 3l8-8"/>
+                </svg>
+                Attach files
+              </button>
+              <button class="primary" id="start" disabled>
+                Start task
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+              </button>
+            </div>
+          </fieldset>
+        </form>
+        <p id="file-info">Optional UTF-8 text files · Up to 64 files and 1 MiB of JSON</p>
+        <p id="disclosure">Your configured agents can receive the goal and files. Remove secrets before starting. Provider charges may apply.</p>
+
+        <section id="examples" aria-labelledby="examples-title">
+          <h2 id="examples-title">Try a goal</h2>
+          <button>Turn meeting notes into a decision log with owners, deadlines and open questions.</button>
+          <button>Write a five-day onboarding guide for a support team. Include a practice exercise for each day.</button>
+          <button>Create a CSV of ten sample orders and a Markdown data dictionary for every column.</button>
+        </section>
+      </section>
+
+      <section id="task" aria-labelledby="task-title" hidden>
+        <div class="row heading">
+          <h1 id="task-title">Task</h1>
+          <span class="status" id="phase" role="status"></span>
+        </div>
+        <p id="task-goal" dir="auto" tabindex="0"></p>
+        <ol id="stages" aria-label="Task stages">
+          <li>Plan</li><li>Design</li><li>Audit</li><li>Draft</li>
+          <li>Evolve</li><li>Verify</li><li>Review</li>
+        </ol>
+        <p id="job-error" class="error" role="alert" hidden></p>
+        <div id="note" hidden><h2>Feedback</h2><p id="reason" dir="auto"></p></div>
+        <dl id="metrics"></dl>
+
+        <div class="results">
+          <section aria-labelledby="artifacts-title">
+            <div class="row heading">
+              <h2 id="artifacts-title">Artifacts</h2>
+              <div class="row artifact-actions">
+                <select id="artifact" aria-label="Preview file" hidden></select>
+                <button id="download" type="button" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>
+                  </svg>
+                  Download
+                </button>
+              </div>
+            </div>
+            <p id="no-files">No artifacts yet.</p>
+            <pre id="preview" role="region" tabindex="0" aria-label="Plain text preview" hidden></pre>
+          </section>
+          <aside aria-label="Task details">
+            <section aria-labelledby="checks-title">
+              <div class="row heading"><h2 id="checks-title">Evaluation</h2><span id="score"></span></div>
+              <p id="score-guide" hidden>The score counts generated checks that passed. Compare the files with your goal to catch gaps in coverage.</p>
+              <p id="no-checks">No checks reported.</p>
+              <ul id="checks"></ul>
+              <h3 id="limits-title" hidden>Limits of this evaluation</h3>
+              <ul id="limits"></ul>
+              <div id="control-checks" hidden>
+                <h3>Control checks</h3>
+                <p>Baselines use the public selection subset at the start of each generation. A check counts once and must pass every repeat.</p>
+                <dl id="baselines"></dl>
+              </div>
+            </section>
+            <details id="plan" open>
+              <summary>Plan</summary>
+              <h3>Deliverables</h3><ul id="deliverables"></ul>
+              <h3>Criteria</h3><ul id="criteria"></ul>
+            </details>
+            <details id="history">
+              <summary>History</summary>
+              <p id="stop-reason" hidden></p>
+              <p id="audit" hidden></p>
+              <ol id="events"></ol>
+            </details>
+          </aside>
+        </div>
+
+        <section id="actions" aria-label="Next action" hidden>
+          <div id="decision" hidden>
+            <label for="feedback">Feedback (optional)</label>
+            <textarea id="feedback" rows="2" dir="auto" placeholder="Record your reason in up to 4096 characters."></textarea>
+            <p>Accepting or rejecting ends this task. Feedback stays with the decision.</p>
+          </div>
+          <div class="row toolbar">
+            <button id="reject" hidden>Reject</button>
+            <button id="accept" class="primary" hidden>Accept</button>
+            <button id="resume" class="primary" hidden>Resume</button>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <dialog id="confirm" aria-labelledby="confirmation">
+    <h2 id="confirmation"></h2>
+    <p>This ends the task. You cannot change the decision later.</p>
+    <div class="row toolbar">
+      <button id="cancel" autofocus>Cancel</button>
+      <button id="confirm-action" class="primary"></button>
+    </div>
+  </dialog>
+</body>
+</html>

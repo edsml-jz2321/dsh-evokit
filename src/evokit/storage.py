@@ -98,6 +98,11 @@ def safe_path(value: str) -> str:
     return value
 
 
+IGNORED_DIRECTORIES = frozenset(
+    {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".evokit"}
+)
+
+
 def public_path(value: str) -> str:
     """Validate a portable artifact path before sharing it with a worker."""
     path = PurePosixPath(safe_path(value))

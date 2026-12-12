@@ -13,6 +13,10 @@ shape, then waits for human review or runs the verification policy you chose.
 An accepted job returns a directory of files. It never applies edits to your
 source tree or publishes the files.
 
+Use [automatic jobs](auto.md) for generated checks and within-job META
+comparisons. Both commands can [share a family strategy](learning.md)
+with `--family NAME`.
+
 ## Offline walkthrough
 
 From this checkout, use Python 3.11+ and uv. This POSIX shell example runs two

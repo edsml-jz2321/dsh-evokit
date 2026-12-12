@@ -67,6 +67,8 @@ _PUBLIC = (
     "reason",
 )
 
+_FINISH = object()
+
 
 def _public(step: Step) -> dict[str, Any]:
     fields = {key: step.data[key] for key in _PUBLIC if key in step.data}
@@ -195,6 +197,15 @@ class Meta:
             self._driver.submit(step_id, "operator", approvals)
         return self.resume()
 
+    def finish(self, step_id: str) -> dict[str, Any]:
+        """Close a proposal request without adopting or evaluating any new version.
+
+        Only a trusted host can supply this signal. Final measurement, if configured,
+        remains a separate operator decision.
+        """
+        with self._ws._managed_control():
+            return _public(self._driver.submit(step_id, "improver", _FINISH))
+
     def final(self, step_id: str) -> dict[str, Any]:
         """Authorize the one-shot final measurement on the frozen current version.
 
@@ -261,6 +272,8 @@ class Meta:
             self._budget(state, contract, self._candidate_slots(contract))
             return Step("propose", state, waiting_for="improver")
         if phase == "propose":
+            if reply is _FINISH:
+                return self._stop(state, "host_finished")
             state["proposals"] = self._portfolio(state, reply)
             return Step("review", state, waiting_for="operator")
         if phase == "review":

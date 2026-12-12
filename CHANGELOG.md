@@ -2,6 +2,15 @@
 
 ## v0.2.0
 
+- Add `evokit auto` to generate and audit checks before drafting, evaluate
+  revisions through META and request human decisions on unresolved criteria.
+- Add the local `evokit studio` interface for goals, attachments, progress,
+  inspection, downloads and review.
+- Connect TaskRun and META through opt-in task families. Compare strategies
+  with `evokit learn` or train after delivery with `--learn`. Later workers
+  receive only the active advice for their family.
+- Add host-mediated tools with bounded actions, durable receipts and a
+  strict mode that requires isolated command clients.
 - Add `evokit run` to turn a goal and explicit inputs into a deliverable plan,
   stage text files and request human, programmatic or independent model review.
   Failed checks allow bounded revisions. Interrupted calls require reconciliation.
@@ -10,7 +19,6 @@
   hand off to a bound MCP client with `EVOKIT_CONFIG`.
 - Add Bubblewrap and Docker execution for commands, checks and opt-in command
   scenarios. Expose `version_files` for bounded editable snapshot reads.
-
 - Add a Python META state machine for fresh epochs. It records progress, controls
   experiments, applies spending and stopping rules, and confirms the selected
   candidate before changing the base. Existing manual workflows remain available.

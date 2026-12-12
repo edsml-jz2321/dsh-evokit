@@ -38,9 +38,16 @@ from .privacy import PRIVATE_SPLITS, private_event
 from .records import RecordStore, open_store
 from .sandbox_scenario import SandboxScenario
 from .scenario import CommandScenario, Result, Scenario, StageCache, Task, load_scenario
-from .storage import atomic_json, canonical, digest, file_lock, public_path, safe_name, safe_path
-
-_IGNORED = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".evokit"}
+from .storage import (
+    IGNORED_DIRECTORIES,
+    atomic_json,
+    canonical,
+    digest,
+    file_lock,
+    public_path,
+    safe_name,
+    safe_path,
+)
 
 
 @dataclass
@@ -183,7 +190,7 @@ class Workspace(Coordinator):
             dirs[:] = sorted(
                 name
                 for name in dirs
-                if name not in _IGNORED
+                if name not in IGNORED_DIRECTORIES
                 and (base / name).resolve() != self.state
                 and (base / name) != excluded
             )
@@ -336,6 +343,12 @@ class Workspace(Coordinator):
         # Both modules implement isolated scoring. Anchor the installed bytes
         # independently of the installation directory for portable records.
         sandbox_sources = {}
+        from .evaluation import EvaluationScenario
+
+        if type(self.scenario) is EvaluationScenario:
+            sandbox_sources[Path(__file__).with_name("evaluation.py").resolve()] = (
+                "evokit:evaluation.py"
+            )
         if isinstance(self.scenario, SandboxScenario):
             sandbox_sources = {
                 Path(__file__).with_name(name).resolve(): f"evokit:{name}"
