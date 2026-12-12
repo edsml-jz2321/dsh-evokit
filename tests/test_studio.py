@@ -8,26 +8,30 @@ from contextlib import contextmanager
 from threading import Event, Thread
 
 import pytest
+from test_auto import POEM, respond
 
-from evokit.storage import atomic_json
+from evokit import AutoRun
+from evokit.storage import Ledger, atomic_json
 from evokit.studio import _Studio, _studio, serve
 
 
 class _Run:
     def __init__(self, directory):
-        self.path = directory / "status.json"
+        # Use the same locked, append-only checkpoints as AutoRun. On Windows a
+        # browser poll can prevent replacement of an open status.json snapshot.
+        self.ledger = Ledger(directory / "history.jsonl")
 
     def run(self, goal, *, inputs):
-        atomic_json(
-            self.path,
+        self.ledger.append(
+            "started",
             {"goal": goal, "phase": "draft", "step_id": "first", "actions": ["resume"]},
         )
         if "notes.txt" in inputs:
-            atomic_json(self.path.with_name("inputs.json"), inputs)
+            atomic_json(self.ledger.path.with_name("inputs.json"), inputs)
         return self.status()
 
     def status(self, *, detail=False):
-        data = json.loads(self.path.read_bytes())
+        data = self.ledger.history()[-1]["data"]
         if detail:
             data.update(files={"report.txt": "draft"}, checks=["spellcheck"])
         return data
@@ -35,7 +39,7 @@ class _Run:
     def resume(self):
         status = self.status()
         status.update(phase="review", step_id="second", actions=["accept", "reject"])
-        atomic_json(self.path, status)
+        self.ledger.append("resumed", status)
         return status
 
     def decide(self, step_id, *, passed, feedback):
@@ -47,7 +51,7 @@ class _Run:
             actions=[],
             feedback=feedback,
         )
-        atomic_json(self.path, status)
+        self.ledger.append("decided", status)
         return status
 
 
@@ -135,12 +139,38 @@ def test_studio_resumes_persistent_job_and_accepts_only_current_actions(tmp_path
             assert request(server, path + "/resume", bad)[0] == 400
         assert request(server, path + "/resume", {"step_id": "first"})[0] == 202
         review = idle(server, path)
+        assert review["phase"] == "review" and "error" not in review
         assert review["files"] == {"report.txt": "draft"} and review["checks"] == ["spellcheck"]
         assert request(server, path + "/resume", {"step_id": "first"})[0] == 409
         reply = {"step_id": review["step_id"], "feedback": "Reviewed the draft"}
         assert request(server, path + "/" + action, reply)[0] == 202
         final = idle(server, path)
+        assert "error" not in final
         assert final["phase"] == action + "ed" and final["feedback"] == reply["feedback"]
+        assert request(server, path + "/" + action, reply)[0] == 409
+
+
+@pytest.mark.parametrize("action", ["accept", "reject"])
+def test_studio_can_poll_and_reopen_real_automatic_decisions(tmp_path, action):
+    root = tmp_path / "jobs"
+
+    def factory(directory):
+        return AutoRun(directory, respond)
+
+    with online(root, factory) as server:
+        code, data = request(server, body={"goal": POEM})
+        assert code == 202
+        path = f"/api/jobs/{data['id']}"
+        review = idle(server, path)
+        assert review["phase"] == "review" and "error" not in review
+        reply = {"step_id": review["step_id"], "feedback": "Reader decision"}
+        assert request(server, path + "/" + action, reply)[0] == 202
+        final = idle(server, path)
+        assert "error" not in final and final["phase"] == action + "ed"
+        assert final["decision"] == "human" and final["feedback"] == "Reader decision"
+        assert final["files"] == review["files"]
+    with online(root, factory) as server:
+        assert idle(server, path)["step_id"] == final["step_id"]
         assert request(server, path + "/" + action, reply)[0] == 409
 
 
