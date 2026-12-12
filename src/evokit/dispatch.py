@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import json
+from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
 
 from .agents import Agent
 from .storage import atomic_json, canonical, digest, file_lock, safe_name
+
+
+class InlineAgent(ABC):
+    """Consume a reply already supplied by the caller, without any external dispatch."""
+
+    @abstractmethod
+    def __call__(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Match the pending request or pause before creating a receipt."""
 
 
 def _record(path: Path, identity: str, reply: dict) -> dict:
@@ -49,6 +58,9 @@ def dispatch(directory: Path, step_id: str, agent: Agent | None, request: dict) 
                 )
         if agent is None:
             raise ValueError(f"Provide a {request.get('role', 'worker')} adapter to resume")
+        if isinstance(agent, InlineAgent):
+            # No call can be in flight. Only a validated answer gets a receipt.
+            return _record(path, identity, agent(json.loads(canonical(request))))
         if not path.exists():
             pending = {"request": identity}
             if controlled:

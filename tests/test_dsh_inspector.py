@@ -10,15 +10,17 @@ import pytest
 from evokit.tools import available_tools
 
 
-@pytest.mark.parametrize("explicit_command", [True, False])
-def test_native_inspector_derives_improver_inventory(explicit_command, tmp_path):
+@pytest.mark.parametrize(
+    ("explicit_command", "profile"), [(True, "improver"), (False, "chat"), (False, "improver")]
+)
+def test_native_inspector_derives_profile_inventory(explicit_command, profile, tmp_path):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is required for the DSH inspector contract")
     executable = Path(sys.executable).parent / ("evokit.exe" if os.name == "nt" else "evokit")
     root = Path(__file__).resolve().parents[1]
     module = root / "integrations/dsh/list-tools.mjs"
-    expected = ["mcp__evokit__" + tool.name for tool in available_tools(profile="improver")]
+    expected = ["mcp__evokit__" + tool.name for tool in available_tools(profile=profile)]
     script = f"""
         import {{apply}} from {json.dumps(module.as_uri())};
         const names = {json.dumps(expected)};
@@ -26,7 +28,7 @@ def test_native_inspector_derives_improver_inventory(explicit_command, tmp_path)
           get: name => name === 'appExit' ? code => process.exit(code) : name === 'skills' ? ctx.skills : undefined,
           tools: {{ definitions: () => names.map(name => ({{ name }})) }},
           skills: {{ list: async () => [
-            ...['onboard', 'meta', 'evolve'].map(name => ({{
+            ...['onboard', 'meta', 'evolve', 'evokit'].map(name => ({{
               name, provider: 'evokit', path: `/bundle/skills/${{name}}/SKILL.md` }})),
             {{ name: 'other', provider: 'filesystem' }},
           ] }},
@@ -48,6 +50,8 @@ def test_native_inspector_derives_improver_inventory(explicit_command, tmp_path)
         )
     else:
         env["PATH"] = str(executable.parent) + os.pathsep + env.get("PATH", "")
+        if profile == "improver":
+            env["EVOKIT_MCP_PROFILE"] = profile
     result = subprocess.run(
         [node, "--input-type=module", "-e", script],
         capture_output=True,
@@ -61,7 +65,7 @@ def test_native_inspector_derives_improver_inventory(explicit_command, tmp_path)
     receipt = json.loads(result.stdout)
     assert receipt == {
         "tools": sorted(expected),
-        "skills": ["evolve", "meta", "onboard"],
+        "skills": ["evokit", "evolve", "meta", "onboard"],
         "skillRoots": ["/bundle/skills"],
         "modelRequests": 0,
     }

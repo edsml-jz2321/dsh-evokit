@@ -37,6 +37,7 @@ dev = ["pytest>=8.3,<10", "ruff>=0.11,<1", "build>=1.2,<2"]
 packages = ["src/evokit"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"skills/evokit/SKILL.md" = "evokit/data/evokit.md"
 "skills/evolve/SKILL.md" = "evokit/data/evolve.md"
 "skills/onboard/SKILL.md" = "evokit/data/onboard.md"
 "skills/meta/SKILL.md" = "evokit/data/meta.md"
@@ -58,4 +59,4 @@ Documentation = "https://github.com/edsml-jz2321/dsh-evokit#readme"
 Issues = "https://github.com/edsml-jz2321/dsh-evokit/issues"
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "docs", "skills", "examples", "integrations", "scripts", "market", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock", "plugin.json", "mcp.json", "server.json"]
+include = [".agents/plugins/marketplace.json", "src", "tests", "docs", "skills", "examples", "integrations", "scripts", "market", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock", "plugin.json", "mcp.json", "server.json"]

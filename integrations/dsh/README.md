@@ -1,11 +1,12 @@
-# evokit for DeepSeek Harness
+# EvoKit for DeepSeek Harness
 
 ## Summary
 
-The DSH plugin gives an agent evokit's MCP tools and the `onboard`, `evolve`
-and `meta` skills. Install the Python engine separately. The trusted host
-starts each campaign and controls review. Installing or starting the plugin
-does not launch a campaign or authorize paid work.
+The DSH plugin lets you give EvoKit a goal in the current conversation.
+The `evokit` skill guides the agent through the next request from the Python
+engine. You can inspect the result in chat without opening Studio or writing
+a scenario. The bundle also includes `onboard`, `evolve` and `meta` for
+scored campaigns. Install the matching Python engine alongside the bundle.
 
 The **0.2.0 source checkout** supports managed META. DSH can submit patches
 against a fixed version. Python tests approved changes on paired tasks and
@@ -21,6 +22,45 @@ executes and scores each task. A keyless offline example in the
 [repository](https://github.com/edsml-jz2321/dsh-evokit#minimal-example) runs
 without a model or provider key.
 
+## Start in chat from the source checkout
+
+Use Python 3.11+, uv, Git, Node 24, npm, pnpm and a configured DSH client.
+Chat requires the source version of **both** components. Start in the
+repository root in a shell with `EVOKIT_CONFIG`, `EVOKIT_MCP_PROFILE`
+and `EVOKIT_MCP_COMMAND` unset. Install the plugin once in your
+existing DSH chat profile. Here the built-in profile is `web`.
+
+```console
+npm pack ./integrations/dsh --ignore-scripts
+dsh plugin --profile web add ./dsh-evokit-0.2.0.tgz
+uv run --frozen dsh web
+```
+
+For later sessions, repeat only the last command from the checkout.
+It puts the checkout's Python executable and `evokit` on PATH for DSH.
+You can also set `EVOKIT_MCP_COMMAND` to the absolute path of that
+`evokit` executable when launching DSH from a different project.
+
+In DSH, ask "Use EvoKit to build catalog.json with prices 1 through 12
+for products A through L." The agent uses `task_start`, follows the
+requested steps with `task_reply` and retrieves the files with
+`task_result`. Keep the job ID. If the conversation stops, give the agent
+that ID in the same workspace and ask it to check `task_status` before
+continuing. The DSH session can incur provider charges. Inspect the
+actual files before using them.
+
+For terminal-only tasks, use `headless` as the DSH profile when adding the
+tarball. Then run `uv run --frozen dsh headless "Use EvoKit to sort Ada,
+Grace, Ada into a unique names.txt"`. A new arbitrary profile name can
+load only the base services without a chat UI. The Python MCP profile is
+independent of the DSH profile. If only scenario tools appear, check the
+environment settings below.
+
+The source bundle was checked on Linux ARM64 with DSH 0.2.2-rc.4.
+An offline agent exercised the registered headless tools through a full
+catalog revision. The web profile was checked by inspecting the composed
+configuration. These checks used no model requests.
+
 ## Install from the registry for manual campaigns
 
 Install Python 3.11+, uv, Node 24, pnpm and DSH 0.2.2-rc.1 or later.
@@ -28,9 +68,9 @@ The published bundle was checked on Windows with DSH 0.2.2-rc.1 and
 0.2.2-rc.4. Later releases and Linux and macOS integration remain unverified.
 
 ```console
-dsh plugin --profile evokit add dsh-evokit
+dsh plugin --profile web add dsh-evokit
 uv tool install dsh-evokit
-dsh --profile evokit
+dsh web
 ```
 
 Run the last command from your scenario directory. The bundle uses `evokit`
@@ -47,16 +87,16 @@ uv run --frozen python examples/managed_meta.py
 ```
 
 To try the native scenario binding, build and install the matching plugin
-from this checkout into a separate DSH profile. Use PowerShell from the
+from this checkout into your DSH application profile. Use PowerShell from the
 repository root. The example assumes a fresh trusted scenario at `./my-system`.
 
 ```powershell
 npm pack ./integrations/dsh --ignore-scripts
-dsh plugin --profile evokit-dev add ./dsh-evokit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-evokit-0.2.0.tgz
 $env:EVOKIT_MCP_COMMAND = (Resolve-Path ./.venv/Scripts/evokit.exe).Path
 $env:EVOKIT_WORKSPACE = (Resolve-Path ./my-system).Path
 $env:EVOKIT_CONFIG = (Resolve-Path ./my-system/scenario.yaml).Path
-dsh plugin --profile evokit-dev list
+dsh plugin --profile web list
 ```
 
 Keep these settings for the DSH session. On POSIX, use `.venv/bin/evokit`
@@ -66,12 +106,14 @@ and export the corresponding variables.
 | --- | --- |
 | `EVOKIT_MCP_COMMAND` | Python CLI executable. Defaults to `evokit` on PATH. |
 | `EVOKIT_WORKSPACE` | MCP working directory. Defaults to the directory where DSH starts. |
-| `EVOKIT_CONFIG` | Bind the improver MCP server to one scenario YAML. A relative path resolves under the MCP working directory. A blank value fails startup. Omission leaves the server unbound. |
-| `EVOKIT_SKILL_ROOT` | Directory containing the three skills. Defaults to the installed bundle's `skills` directory. |
+| `EVOKIT_CONFIG` | Select the improver profile and bind it to one scenario YAML. A relative path resolves under the MCP working directory. A blank value fails startup. |
+| `EVOKIT_MCP_PROFILE` | Defaults to `chat` without a scenario. Choose `improver` without `EVOKIT_CONFIG` to restore unbound scenario access. The plugin rejects `operator` and rejects `chat` with a bound scenario. |
+| `EVOKIT_SKILL_ROOT` | Directory containing the four skills. Defaults to the installed bundle's `skills` directory. |
 
-Pass the bound path as `config` on every tool call. The directory setting
-alone permits requests for other scenarios. If you use the portable MCP
-manifest instead of the native DSH patch, configure the client to launch
+Pass the bound path as `config` on every campaign tool call. The directory
+setting alone permits requests for other scenarios in unbound improver
+mode. The portable MCP manifest always starts the chat profile. To bind
+a campaign with a portable client, configure it to launch
 `evokit mcp --config /path/to/scenario.yaml` explicitly. Keep the operator
 server, unbound connections, shell, private files and credentials outside
 the improver's reach. The host controls those permissions.
@@ -87,7 +129,7 @@ checkout root, start the campaign before any smoke or execution in this epoch.
 uv run --frozen evokit run "Improve answer accuracy" --config ./my-system/scenario.yaml --contract contract.json --agent mcp
 ```
 
-If the returned phase is `propose`, start `dsh --profile evokit-dev` with the
+If the returned phase is `propose`, start `dsh web` with the
 settings above. Give DSH the goal and bound path. Ask it to use `evolve` to
 inspect `meta_status`, read the editable text with `version_files` and send
 one batch using `meta_submit`. A successful submission returns `review`.
@@ -160,8 +202,8 @@ The source includes `list-tools.mjs` and `list-tools.patch.yml`. Copy the overla
 to a private directory, replace `EVOKIT_TOOL_INSPECTOR_URI` with the module's file
 URI, and pass it with `--patch`. It disables model adapters and credential services
 and exits after comparing registered MCP tools against `evokit tools` and
-checking that the `onboard`, `evolve` and `meta` skills are registered.
-The inspector passes the same working directory and scenario binding to
+checking that the `evokit`, `onboard`, `evolve` and `meta` skills are registered.
+The inspector passes the same working directory, profile and scenario binding to
 `evokit tools`. Opening a fresh scenario can initialize its workspace.
 
 ## Add the market index

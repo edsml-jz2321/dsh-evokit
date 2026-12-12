@@ -21,7 +21,7 @@
   },
   "license": "MIT",
   "author": "quei",
-  "description": "Measured self-improvement: paired experiments, noise-aware gates and sealed confirmation.",
+  "description": "Run and check tasks in chat, compare revisions with META and return the files to Codex or DSH.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/edsml-jz2321/dsh-evokit.git",

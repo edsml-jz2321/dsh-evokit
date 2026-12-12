@@ -4,17 +4,20 @@ import { dirname } from 'node:path'
 export const name = 'evokit-list-tools'
 export const inject = ['tools']
 
-const expectedSkills = ['evolve', 'meta', 'onboard']
+const expectedSkills = ['evokit', 'evolve', 'meta', 'onboard']
 
 export function apply(ctx) {
   const exit = ctx.get('appExit')
   if (!exit) throw new Error('DSH launcher exit service is required')
   const command = process.env.EVOKIT_MCP_COMMAND || 'evokit'
   const cwd = process.env.EVOKIT_WORKSPACE || process.cwd()
-  const args = ['tools', '--profile', 'improver']
   const config = process.env.EVOKIT_CONFIG
+  const profile = process.env.EVOKIT_MCP_PROFILE ?? (config === undefined ? 'chat' : 'improver')
+  if (!['chat', 'improver'].includes(profile)) throw new Error('EVOKIT_MCP_PROFILE must be chat or improver')
+  const args = ['tools', '--profile', profile]
   if (config !== undefined) {
     if (!config.trim()) throw new Error('EVOKIT_CONFIG must name a scenario file')
+    if (profile !== 'improver') throw new Error('EVOKIT_CONFIG requires the improver profile')
     args.push('--config=' + config)
   }
   const expected = JSON.parse(execFileSync(command, args, { cwd, encoding: 'utf8', timeout: 30000 }))
@@ -36,7 +39,9 @@ export function apply(ctx) {
     const skills = found.map(skill => skill.name).sort()
     const skillRoots = [...new Set(found.filter(skill => skill.path).map(skill => dirname(dirname(skill.path))))]
     if (done) return
-    if (JSON.stringify(names) === JSON.stringify(expected)
+    // MCP form support is negotiated after the static CLI inventory is built.
+    const required = profile === 'chat' ? names.filter(name => name !== 'mcp__evokit__task_review') : names
+    if (JSON.stringify(required) === JSON.stringify(expected)
       && JSON.stringify(skills) === JSON.stringify(expectedSkills)) {
       console.log(JSON.stringify({ tools: names, skills, skillRoots, modelRequests: 0 }))
       finish(0)

@@ -56,10 +56,11 @@ class Tool:
     @property
     def schema(self) -> dict[str, Any]:
         """JSON Schema accepted identically by CLI, SDK dispatcher and MCP."""
+        common = {} if self.group == "chat" else {"config": CONFIG}
         return {
             "type": "object",
-            "properties": {"config": CONFIG, **self.parameters},
-            "required": ["config", *self.required],
+            "properties": {**common, **self.parameters},
+            "required": [*common, *self.required],
             "additionalProperties": False,
         }
 
@@ -639,6 +640,12 @@ HB_TOOLS = (
 
 def available_tools(config: str | None = None, profile: str = "improver") -> tuple[Tool, ...]:
     """Return base tools plus HB capabilities only for a selected HB workspace."""
+    if profile == "chat":
+        from .chat import CHAT_TOOLS
+
+        if config is not None:
+            raise ValueError("Chat jobs do not accept a scenario config")
+        return CHAT_TOOLS
     if profile not in {"improver", "operator"}:
         raise ValueError("profile must be improver or operator")
     selected = TOOLS + (OPERATOR_TOOLS if profile == "operator" else ())
@@ -666,6 +673,10 @@ def call_tool(name: str, arguments: dict[str, Any], *, profile: str = "improver"
         ValueError: For an unknown tool or domain contract violation.
         jsonschema.ValidationError: For invalid tool input.
     """
+    if profile == "chat":
+        from .chat import call_chat
+
+        return call_chat(name, arguments)
     if profile not in {"improver", "operator"}:
         raise ValueError("profile must be improver or operator")
     selected = TOOLS + HB_TOOLS + (OPERATOR_TOOLS if profile == "operator" else ())

@@ -85,7 +85,8 @@ on selection and calls `noise_estimate`.
 
 The bundled `onboard` skill helps identify the runner, scoring procedure and
 editable scope. The wheel, Agent Plugins package and DSH bundle include
-`onboard`, `evolve` and `meta`. Init and doctor are CLI commands.
+`evokit`, `onboard`, `evolve` and `meta`. Init and doctor are CLI commands.
+Use [the chat profile](chat.md) for a goal without a scenario.
 
 ## Three required pieces
 

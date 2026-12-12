@@ -4,7 +4,7 @@
     "evokit": {
       "type": "stdio",
       "command": "evokit",
-      "args": ["mcp"]
+      "args": ["mcp", "--profile", "chat"]
     }
   }
 }

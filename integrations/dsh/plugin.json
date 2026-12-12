@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "dsh-evokit",
   "version": "0.2.0",
-  "description": "Domain-neutral self-evolution experiments, paired gates and lineage",
+  "description": "Run and check tasks in chat, compare revisions with META and return the files to Codex or DSH.",
   "keywords": [
     "evolution",
     "evaluation",

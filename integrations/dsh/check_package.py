@@ -23,6 +23,7 @@ if __name__ == "__main__":
             "cordis.patch.yml",
             "index.cjs",
             "improver.patch.yml",
+            "skills/evokit/SKILL.md",
             "skills/evolve/SKILL.md",
             "skills/onboard/SKILL.md",
             "skills/meta/SKILL.md",
@@ -36,9 +37,11 @@ if __name__ == "__main__":
         for name in required:
             actual = package.extractfile("package/" + name).read()
             expected = (root / name).read_bytes()
+            if name.startswith("skills/"):
+                assert expected == (root.parents[1] / name).read_bytes(), name
             assert (
                 (json.loads(actual) == json.loads(expected))
                 if name.endswith(".json")
                 else (actual == expected)
             ), name
-    print("Packed native/portable manifests and exact evolve skill verified")
+    print("Packed native and portable manifests and all four skills verified")

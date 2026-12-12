@@ -6,12 +6,15 @@
         transport: stdio
         # Defaults: `evokit` from PATH, and the directory where DSH starts.
         command: !!js process.env.EVOKIT_MCP_COMMAND || 'evokit'
-        # Bind only the requested scenario. Keep the default improver profile.
+        # Use the current conversation unless the host selects a scored campaign.
         args: !!js >-
           (() => {
             const config = process.env.EVOKIT_CONFIG;
-            if (config === undefined) return ['mcp'];
+            const profile = process.env.EVOKIT_MCP_PROFILE ?? (config === undefined ? 'chat' : 'improver');
+            if (!['chat', 'improver'].includes(profile)) throw new Error('EVOKIT_MCP_PROFILE must be chat or improver');
+            if (config === undefined) return ['mcp', '--profile', profile];
             if (!config.trim()) throw new Error('EVOKIT_CONFIG must name a scenario file');
+            if (profile !== 'improver') throw new Error('EVOKIT_CONFIG requires the improver profile');
             return ['mcp', '--config=' + config];
           })()
         cwd: !!js process.env.EVOKIT_WORKSPACE || process.cwd()

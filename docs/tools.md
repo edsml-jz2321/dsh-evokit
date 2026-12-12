@@ -5,8 +5,13 @@ CLI commands and MCP tool names share the transport-neutral dispatcher
 validate the same closed JSON schemas and invoke the Python META controller or
 Workspace. MCP uses the official SDK over stdio. Stdout contains only protocol messages.
 
-The trusted host also provides [run, status, decide and resolve](run.md).
-These CLI commands manage workflows and are absent from MCP.
+For a plain-language goal, use the separate [chat profile](chat.md).
+It offers `task_start`, `task_reply`, `task_status` and `task_result`
+without a scenario. Form-capable clients can also request a human
+decision with `task_review`. The trusted host's
+[run, status, decide and resolve](run.md) commands remain CLI-only.
+
+## Scenario profiles
 
 The default **improver** profile exposes 19 base tools, including `meta_status`
 and `meta_submit`, plus HB capabilities when bound to HB. The **operator** profile
@@ -22,10 +27,12 @@ evokit tools --profile operator
 evokit mcp --profile operator --config scenario.yaml
 ```
 
-Agent Plugins and the DSH bundle start the default improver MCP profile. Register
-a separate operator server for META. Keep that server private to the operator.
+The source plugin starts in chat mode. DSH uses the improver profile when
+bound with `EVOKIT_CONFIG`. Use `EVOKIT_MCP_PROFILE=improver` for an unbound
+scenario client. Register a separate operator server for META and keep it
+private to the operator.
 
-Every tool takes `config`, the YAML scenario path. CLI convenience `--config PATH`
+Every scenario tool takes `config`, the YAML scenario path. CLI convenience `--config PATH`
 adds that argument to the JSON object supplied by `--args`. Paths are resolved on
 the server host; a plugin integration must send the local server's path.
 

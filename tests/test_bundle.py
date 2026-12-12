@@ -25,7 +25,9 @@ def test_bundle_metadata_and_skills():
     assert "<" not in package["engines"]["dsh"]  # lower bound only; no cap on future DSH releases
     for name in ("plugin.json", "mcp.json"):
         assert json.loads((bundle / name).read_text()) == json.loads((root / name).read_text())
-    for name in ("onboard", "evolve", "meta"):
+    portable = json.loads((bundle / "mcp.json").read_text())["mcpServers"]["evokit"]
+    assert portable["command"] == "evokit" and portable["args"] == ["mcp", "--profile", "chat"]
+    for name in ("evokit", "onboard", "evolve", "meta"):
         relative = f"skills/{name}/SKILL.md"
         assert (bundle / relative).read_bytes() == (root / relative).read_bytes()
 
@@ -45,7 +47,7 @@ def test_root_manifest_matches_bundle():
     assert {"skills", "integrations/dsh/cordis.patch.yml"} <= set(top["files"])
     assert top["main"] == "integrations/dsh/index.cjs" and top["main"] in top["files"]
     assert (root / top["main"]).is_file()
-    for name in ("onboard", "evolve", "meta"):
+    for name in ("evokit", "onboard", "evolve", "meta"):
         assert (root / "skills" / name / "SKILL.md").is_file()
 
 
@@ -74,8 +76,19 @@ def _bundle_expressions():
     }
 
 
-@pytest.mark.parametrize("config", [None, "my scenario.yaml", "  "])
-def test_bundle_defaults_evaluate_like_dsh(tmp_path, config):
+@pytest.mark.parametrize(
+    ("config", "mcp_profile", "error"),
+    [
+        (None, None, None),
+        ("my scenario.yaml", None, None),
+        ("  ", None, "EVOKIT_CONFIG"),
+        (None, "improver", None),
+        ("bound.yaml", "chat", "EVOKIT_CONFIG"),
+        (None, "operator", "EVOKIT_MCP_PROFILE"),
+        ("bound.yaml", "operator", "EVOKIT_MCP_PROFILE"),
+    ],
+)
+def test_bundle_defaults_evaluate_like_dsh(tmp_path, config, mcp_profile, error):
     """Evaluate the patch expressions the way DSH's loader does: `with (ctx) eval(expr)`."""
     node = shutil.which("node")
     if node is None:
@@ -93,6 +106,8 @@ def test_bundle_defaults_evaluate_like_dsh(tmp_path, config):
         console.log(JSON.stringify(values));
     """
     env = {key: value for key, value in os.environ.items() if not key.startswith("EVOKIT_")}
+    if mcp_profile is not None:
+        env["EVOKIT_MCP_PROFILE"] = mcp_profile
     if config is not None:
         env.update(
             EVOKIT_MCP_COMMAND=str(tmp_path / "bin" / "evokit"),
@@ -108,8 +123,8 @@ def test_bundle_defaults_evaluate_like_dsh(tmp_path, config):
         cwd=workspace,
         env=env,
     )
-    if config is not None and not config.strip():
-        assert result.returncode != 0 and "EVOKIT_CONFIG" in result.stderr
+    if error is not None:
+        assert result.returncode != 0 and error in result.stderr
         return
     assert result.returncode == 0, result.stderr
     values = json.loads(result.stdout)
@@ -122,7 +137,7 @@ def test_bundle_defaults_evaluate_like_dsh(tmp_path, config):
         }
     else:
         assert values["command"] == "evokit"
-        assert values["args"] == ["mcp"]
+        assert values["args"] == ["mcp", "--profile", mcp_profile or "chat"]
         assert Path(values["cwd"]).resolve() == workspace.resolve()
         assert values["skills"] == [str(profile / "node_modules" / "dsh-evokit" / "skills")]
 

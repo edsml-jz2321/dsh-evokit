@@ -10,13 +10,32 @@ description: Run agents against explicit acceptance checks or improve a scored s
 
 EvoKit runs a task from a plain-language goal or improves a system against a fixed
 set of scored tasks. Python owns the workflow, records each step and checks the
-actual files a worker returns. Use it through the CLI, Python SDK or a DeepSeek
-Harness (DSH) plugin backed by MCP.
+actual files a worker returns. Start in the Codex or DeepSeek Harness (DSH)
+conversation you already use. Studio, the CLI and Python SDK remain available.
 
 **Source preview for 0.2.0.** Use this checkout for the new commands. Published
 0.1.11 packages support the manual workflow.
 
-## Start with one goal
+## Use EvoKit in chat
+
+Ask **"Use EvoKit to sort these names, remove duplicates and return a text
+file. Grace, Ada, Grace."** The current agent works through the task with
+the Python controller and brings the result back to the conversation.
+No Studio window, scenario YAML or second model login is required.
+
+From this checkout, install the matching engine once with
+`uv tool install .` and make sure `evokit` is on PATH. Then choose your client.
+
+| Client | One-time setup from this checkout |
+| --- | --- |
+| Codex | Run `codex plugin marketplace add .` then `codex plugin add dsh-evokit@evokit-local`. Open a fresh conversation. |
+| DSH | Run `npm pack ./integrations/dsh --ignore-scripts` then `dsh plugin --profile web add ./dsh-evokit-0.2.0.tgz`. Reopen `dsh web`, or replace `web` with your usual DSH profile. |
+
+See [in-chat tasks](docs/chat.md) for prerequisites, an MCP-only setup,
+human review and recovery. The active conversation can consume model quota.
+Checks designed in that conversation are self-checks.
+
+## Run a goal from the terminal or Studio
 
 Use Python 3.11+, Git, uv and a configured Codex CLI. Model calls may incur
 charges. Choose the command line or open the private URL printed by Studio.
@@ -137,12 +156,12 @@ the older count-only holdout API without a contract.
 
 ## Install the published DSH plugin
 
-The DSH plugin requires Python 3.11+, uv, Node 24, DSH 0.2.2-rc.1 or later and DSH's pnpm prerequisite. DSH integration has been checked on Windows with 0.2.2-rc.1 and 0.2.2-rc.4. Later releases, Linux and macOS remain unverified.
+The DSH plugin requires Python 3.11+, uv, Node 24, DSH 0.2.2-rc.1 or later and DSH's pnpm prerequisite. The published bundle was checked on Windows with 0.2.2-rc.1 and 0.2.2-rc.4. The source plugin also passed an offline task using the DSH 0.2.2-rc.4 headless tool registry on Linux ARM64.
 
 ```console
-dsh plugin --profile evokit add dsh-evokit
+dsh plugin --profile web add dsh-evokit
 uv tool install dsh-evokit
-dsh --profile evokit
+dsh web
 ```
 
 Run the last command from your scenario directory. `EVOKIT_MCP_COMMAND`, `EVOKIT_WORKSPACE` and `EVOKIT_SKILL_ROOT` are optional: they default to `evokit` on PATH, the directory where DSH starts, and the bundle's own `skills` folder. Set them to override these defaults.
@@ -170,7 +189,7 @@ Other MCP clients start the same server with uvx:
 }
 ```
 
-Every tool takes the scenario path as `config`. The example starts an unbound improver server
+Every scenario tool takes the path as `config`. The example starts an unbound improver server
 using the published package. For a managed epoch, run the checkout's
 `uv run --frozen evokit mcp --config /path/to/scenario.yaml` for the improver and keep
 the operator process separate. Only the trusted operator should have access to

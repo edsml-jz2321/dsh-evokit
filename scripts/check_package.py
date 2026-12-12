@@ -41,7 +41,7 @@ with zipfile.ZipFile(wheel) as archive:
     for name in ("index.html", "app.js", "style.css"):
         path = f"evokit/studio/{name}"
         assert archive.read(path) == (root / "src" / path).read_bytes(), path
-    for name in ("evolve", "onboard", "meta"):
+    for name in ("evokit", "evolve", "onboard", "meta"):
         skill = archive.read(f"evokit/data/{name}.md")
         metadata = yaml.safe_load(skill.decode().split("---", 2)[1])
         assert metadata["name"] == name and metadata["description"]
@@ -49,6 +49,7 @@ with zipfile.ZipFile(wheel) as archive:
 sdist = root / "dist" / f"dsh_evokit-{version}.tar.gz"
 with tarfile.open(sdist) as archive:
     names = archive.getnames()
+    assert any(name.endswith("/.agents/plugins/marketplace.json") for name in names)
     assert not any(
         "/.dp/" in name or name.endswith(("runtime.json", "runtime-files.json", ".pyc"))
         for name in names

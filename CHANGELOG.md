@@ -2,6 +2,11 @@
 
 ## v0.2.0
 
+- Start an ordinary task in Codex or DSH with the bundled `evokit` skill
+  and the MCP chat profile. Continue after reconnecting, retrieve staged
+  files and request a human decision in clients supporting MCP forms.
+  The native DSH plugin still selects the improver profile for a bound
+  scenario. Use `EVOKIT_MCP_PROFILE=improver` for unbound scenario tools.
 - Add `evokit auto` to generate and audit checks before drafting, evaluate
   revisions through META and request human decisions on unresolved criteria.
 - Add the local `evokit studio` interface for goals, attachments, progress,

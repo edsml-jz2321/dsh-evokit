@@ -55,7 +55,7 @@ def main() -> None:
     )
     parser.add_argument("internal", nargs="*")
     parser.add_argument("--config")
-    parser.add_argument("--profile", choices=["improver", "operator"], default="improver")
+    parser.add_argument("--profile", choices=["improver", "operator", "chat"], default="improver")
     parser.add_argument("--state", type=Path, help="Operator import/export state path")
     parser.add_argument("--backend", choices=["files", "hb"], help="Operator import target backend")
     parser.add_argument("--output", type=Path, help="New operator JSONL export")
@@ -67,6 +67,8 @@ def main() -> None:
     )
     options = parser.parse_args()
     try:
+        if options.profile == "chat" and options.command in {"_run", "export", "import"}:
+            raise ValueError("The chat profile only supports conversation tools")
         if options.command == "mcp":
             from .mcp import serve
 
