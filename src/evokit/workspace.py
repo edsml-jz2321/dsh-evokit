@@ -632,8 +632,10 @@ class Workspace(Coordinator):
                 candidate = self.materialize(parent, Path(temporary) / "v")
                 patch_file = Path(temporary) / "change.patch"
                 patch_file.write_text(patch, encoding="utf-8", newline="\n")
+                # Reviewed snapshots are byte-addressed. A host's checkout settings
+                # must not rewrite the line endings supplied by the patch.
                 completed = subprocess.run(
-                    ["git", "apply", "--no-index", str(patch_file)],
+                    ["git", "-c", "core.autocrlf=false", "apply", "--no-index", str(patch_file)],
                     cwd=candidate,
                     stdin=subprocess.DEVNULL,
                     env={**os.environ, "GIT_CEILING_DIRECTORIES": str(candidate.parent)},

@@ -50,10 +50,14 @@ def test_corrupt_snapshot_rejected(workspace, tmp_path):
         workspace.materialize(version, tmp_path / "v")
 
 
-def test_crlf_diff_round_trips_as_patch(workspace, tmp_path):
-    (workspace.root / "rule.txt").write_bytes(b"0\r\n")
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"], ids=["lf", "crlf"])
+def test_diff_round_trips_as_patch_with_autocrlf(workspace, monkeypatch, ending):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.autocrlf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
+    (workspace.root / "rule.txt").write_bytes(b"0" + ending)
     before = workspace.create_version()["version"]
-    (workspace.root / "rule.txt").write_bytes(b"1\r\n")
+    (workspace.root / "rule.txt").write_bytes(b"1" + ending)
     after = workspace.create_version(parent=before)["version"]
     patch = workspace.diff(before, after)["diff"]
     assert workspace.create_version(patch=patch, parent=before)["version"] == after
