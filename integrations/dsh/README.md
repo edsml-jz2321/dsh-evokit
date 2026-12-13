@@ -8,10 +8,9 @@ engine. You can inspect the result in chat without opening Studio or writing
 a scenario. The bundle also includes `onboard`, `evolve` and `meta` for
 scored campaigns. Install the matching Python engine alongside the bundle.
 
-The **0.2.0 source checkout** supports managed META. DSH can submit patches
+EvoKit 0.2.0 supports managed META. DSH can submit patches
 against a fixed version. Python tests approved changes on paired tasks and
-requires sealed confirmation before moving the base. The published **0.1.11**
-packages support the manual workflow. In manual mode, the operator confirms
+requires sealed confirmation before moving the base. In manual mode, the operator confirms
 after adoption and must revert if confirmation fails.
 
 In one public BFCL pilot, held-out accuracy went from **41 to 47 of 50 after
@@ -22,6 +21,22 @@ executes and scores each task. A keyless offline example in the
 [repository](https://github.com/edsml-jz2321/dsh-evokit#minimal-example) runs
 without a model or provider key.
 
+## Start in chat
+
+Use Python 3.11+, Git, uv, Node 24, pnpm and DSH 0.2.2-rc.1 or later.
+Install the engine and plugin at the same version. Leave `EVOKIT_CONFIG`
+and `EVOKIT_MCP_PROFILE` unset for ordinary chat.
+
+```console
+uv tool install dsh-evokit
+dsh plugin --profile web add dsh-evokit
+dsh web
+```
+
+Open a new conversation and ask "Use EvoKit to sort Ada, Grace, Ada
+into a unique names.txt". For a local demo without a model, run
+`evokit demo` in your terminal.
+
 ## Start in chat from the source checkout
 
 For one-step setup from the source root, run
@@ -30,7 +45,7 @@ plugin together. Reopen your DSH profile. Ask EvoKit to improve the
 current project or try `evokit demo` offline. The manual alternative follows.
 
 Use Python 3.11+, uv, Git, Node 24, npm, pnpm and a configured DSH client.
-Chat requires the source version of **both** components. Start in the
+Use the same checkout for **both** components. Start in the
 repository root in a shell with `EVOKIT_CONFIG`, `EVOKIT_MCP_PROFILE`
 and `EVOKIT_MCP_COMMAND` unset. Install the plugin once in your
 existing DSH chat profile. Here the built-in profile is `web`.
@@ -65,21 +80,6 @@ The source bundle was checked on Linux ARM64 with DSH 0.2.2-rc.4.
 An offline agent exercised the registered headless tools through a full
 catalog revision. The web profile was checked by inspecting the composed
 configuration. These checks used no model requests.
-
-## Install from the registry for manual campaigns
-
-Install Python 3.11+, uv, Node 24, pnpm and DSH 0.2.2-rc.1 or later.
-The published bundle was checked on Windows with DSH 0.2.2-rc.1 and
-0.2.2-rc.4. Later releases and Linux and macOS integration remain unverified.
-
-```console
-dsh plugin --profile web add dsh-evokit
-uv tool install dsh-evokit
-dsh web
-```
-
-Run the last command from your scenario directory. The bundle uses `evokit`
-on PATH and its own skills. For managed campaigns, use the source checkout.
 
 ## Try managed META from a source checkout
 
@@ -157,15 +157,15 @@ See the [agent setup guide](https://github.com/edsml-jz2321/dsh-evokit/blob/main
 and [campaign guide](https://github.com/edsml-jz2321/dsh-evokit/blob/main/docs/campaign.md)
 for provider settings and review policy.
 
-## Install the published 0.1.11 release in an isolated profile
+## Install release files in an isolated profile
 
 Download and verify
-`dsh_evokit-0.1.11-py3-none-any.whl`, `dsh-evokit-0.1.11.tgz` and `SHA256SUMS` from the
+`dsh_evokit-0.2.0-py3-none-any.whl`, `dsh-evokit-0.2.0.tgz` and `SHA256SUMS` from the
 [release page](https://github.com/edsml-jz2321/dsh-evokit/releases).
 Use PowerShell with an existing scenario at `./my-system`.
 
 ```powershell
-uv tool install ./dsh_evokit-0.1.11-py3-none-any.whl
+uv tool install ./dsh_evokit-0.2.0-py3-none-any.whl
 $env:EVOKIT_WORKSPACE = (Resolve-Path ./my-system).Path  # optional; defaults to the directory where dsh starts
 $env:DSH_HOME = Join-Path (Get-Location) 'private-dsh/home'
 $env:DSH_AGENTS_HOME = Join-Path (Get-Location) 'private-dsh/agents'
@@ -173,7 +173,7 @@ $env:HOME = $env:DSH_HOME
 $env:USERPROFILE = $env:DSH_HOME
 $env:DSH_TELEMETRY_DISABLED = '1'
 $env:DSH_TELEMETRY_MODE = 'DISABLED'
-dsh plugin --profile evokit add ./dsh-evokit-0.1.11.tgz
+dsh plugin --profile evokit add ./dsh-evokit-0.2.0.tgz
 dsh plugin --profile evokit list
 dsh --profile evokit --dump-config
 ```

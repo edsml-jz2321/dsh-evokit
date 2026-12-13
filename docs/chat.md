@@ -25,16 +25,15 @@ Use the host's normal file permissions to select relevant source text.
 
 ## Install once
 
-For a single setup command, follow [Start here](../README.md#start-here).
+For a single setup command, follow [Install from source](../README.md#install-from-source).
 Use the manual steps below for custom environments. For repository changes,
 the bundled skill uses the host's [project workflow](projects.md).
 
-Use the 0.2.0 source checkout for both the Python engine and plugin.
-The published 0.1.11 packages predate chat mode. Install Python 3.11+,
-Git and uv. Run these commands once from the repository root.
+Chat requires EvoKit 0.2.0 or later. Match the Python engine and plugin
+versions. For a registry install, use Python 3.11+, Git and uv.
 
 ```console
-uv tool install .
+uv tool install dsh-evokit
 evokit tools --profile chat
 ```
 
@@ -45,7 +44,8 @@ to keep an existing installation intact.
 
 ### Codex plugin
 
-Use a CLI with `codex plugin` support. Register this repository as a
+Use a CLI with `codex plugin` support. From the matching repository
+checkout, register this repository as a
 [local marketplace](https://developers.openai.com/plugins/build/plugins)
 and install its plugin.
 
@@ -85,21 +85,20 @@ the skill bundle. Keep the checkout and virtual environment at that path.
 
 ### DeepSeek Harness
 
-Use Node 24, npm, pnpm and a configured DSH client. Package the source
-bundle and add it to the profile you already use. For DSH's own chat,
+Use Node 24, npm, pnpm and a configured DSH client. Add the published
+plugin to the profile you already use. For DSH's own chat,
 run the following commands and reopen the conversation.
 
 ```console
-npm pack ./integrations/dsh --ignore-scripts
-dsh plugin --profile web add ./dsh-evokit-0.2.0.tgz
+dsh plugin --profile web add dsh-evokit
 dsh web
 ```
 
 For terminal-only use, choose the built-in `headless` profile instead.
-Install the tarball once and pass a goal directly to DSH.
+Install the plugin once and pass a goal directly to DSH.
 
 ```console
-dsh plugin --profile headless add ./dsh-evokit-0.2.0.tgz
+dsh plugin --profile headless add dsh-evokit
 dsh headless "Use EvoKit to build catalog.json with prices 1 through 12 for products A through L."
 ```
 

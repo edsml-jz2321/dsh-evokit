@@ -33,8 +33,8 @@ an experiment record. A conflicting selection fails instead of switching stores.
 Use export/import into a fresh state directory to change backends.
 
 Install with `uv sync --frozen --extra hb --group dev` in this repository or
-`pip install 'dsh-evokit[hb]'` for the published package. Use the checkout for
-unreleased managed META support. The extra pins the unmodified
+`pip install 'dsh-evokit[hb]'` for the published package. Managed META
+requires EvoKit 0.2.0 or later. The extra pins the unmodified
 PyPI `heavenbase==0.1.2.2` wheel (SHA-256
 `09113b8714fdcc054ad268735e64c9bb273411e6cfe94a395ba4ce1ef91e9d71`).
 HB supports Python 3.11–3.13 in evokit. The extra also pins FastMCP `4.0.0b1`;

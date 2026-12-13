@@ -33,7 +33,7 @@ evokit tools --profile operator
 evokit mcp --profile operator --config scenario.yaml
 ```
 
-The source plugin starts in chat mode. DSH uses the improver profile when
+The plugin starts in chat mode. DSH uses the improver profile when
 bound with `EVOKIT_CONFIG`. Use `EVOKIT_MCP_PROFILE=improver` for an unbound
 scenario client. Register a separate operator server for META and keep it
 private to the operator.

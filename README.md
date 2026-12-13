@@ -13,10 +13,20 @@ Give it a goal in Codex or DeepSeek Harness (DSH). META coordinates the work
 in Python, from planning and test design through experiments and delivery.
 It can also improve an existing system on a fixed set of scored tasks.
 
-**Source preview for 0.2.0.** Use this checkout for the new commands. Published
-0.1.11 packages support the manual workflow.
-
 ## Start here
+
+Try one measured generation with Python 3.11+, Git and uv.
+The demo uses scripted agents and real Python processes in a temporary project.
+It makes no model calls.
+
+```console
+uvx dsh-evokit demo
+```
+
+To use a published build, install the engine with `uv tool install dsh-evokit`.
+For DSH, also [install the plugin](#install-the-published-dsh-plugin).
+
+### Install from source
 
 With Python 3.11+, Git, uv and your configured client, run **one** setup
 command from this directory. DSH also needs Node 24, npm and pnpm. Keep
@@ -27,9 +37,8 @@ the checkout in place and open a new conversation after installation.
 | Codex | `python3 scripts/setup_plugin.py codex` |
 | DeepSeek Harness | `python3 scripts/setup_plugin.py dsh` |
 
-Use `--dry-run` to see the commands first. To try a full measured generation
-without an account or an installation, run `uv tool run --from . evokit demo`.
-It uses scripted agents and real Python processes in a temporary project.
+Use `--dry-run` to see the commands first. To try the demo from this checkout,
+run `uv tool run --from . evokit demo`.
 
 ## Improve a project
 
@@ -188,7 +197,8 @@ the older count-only holdout API without a contract.
 
 ## Install the published DSH plugin
 
-The DSH plugin requires Python 3.11+, uv, Node 24, DSH 0.2.2-rc.1 or later and DSH's pnpm prerequisite. The published bundle was checked on Windows with 0.2.2-rc.1 and 0.2.2-rc.4. The source plugin also passed an offline task using the DSH 0.2.2-rc.4 headless tool registry on Linux ARM64.
+Use Python 3.11+, uv, Node 24, pnpm and DSH 0.2.2-rc.1 or later.
+Install the same release of the Python engine and the npm plugin.
 
 ```console
 dsh plugin --profile web add dsh-evokit
@@ -196,13 +206,16 @@ uv tool install dsh-evokit
 dsh web
 ```
 
-Run the last command from your scenario directory. `EVOKIT_MCP_COMMAND`, `EVOKIT_WORKSPACE` and `EVOKIT_SKILL_ROOT` are optional: they default to `evokit` on PATH, the directory where DSH starts, and the bundle's own `skills` folder. Set them to override these defaults.
+Run the last command from your project directory. Leave `EVOKIT_CONFIG` and
+`EVOKIT_MCP_PROFILE` unset for chat. The plugin uses `evokit` on PATH, the
+current directory and its bundled skills. Override these defaults with
+`EVOKIT_MCP_COMMAND`, `EVOKIT_WORKSPACE` and `EVOKIT_SKILL_ROOT`.
 
 Verified alternative: download the wheel, bundle and `SHA256SUMS` from [Releases](https://github.com/edsml-jz2321/dsh-evokit/releases), compare their SHA-256 hashes, then install the files:
 
 ```console
-uv tool install ./dsh_evokit-0.1.11-py3-none-any.whl
-dsh plugin --profile evokit add ./dsh-evokit-0.1.11.tgz
+uv tool install ./dsh_evokit-0.2.0-py3-none-any.whl
+dsh plugin --profile evokit add ./dsh-evokit-0.2.0.tgz
 dsh plugin --profile evokit list
 ```
 
