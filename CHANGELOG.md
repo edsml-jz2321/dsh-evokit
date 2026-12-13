@@ -2,6 +2,13 @@
 
 ## v0.2.0
 
+- Preview and run project experiments with `evokit evolve`. Discover
+  pytest cases, single-input Python functions and JSON prediction scripts.
+  Score exact outputs and retrieval Hit@K. Check proposed cases against
+  independently supplied answers before use. Calibrate separately, retain
+  the existing base on ties or failed confirmation, and export accepted files.
+- Add `evokit demo` for offline use, a labelled retrieval example and
+  `scripts/setup_plugin.py` for matching source installs in Codex and DSH.
 - Start an ordinary task in Codex or DSH with the bundled `evokit` skill
   and the MCP chat profile. Continue after reconnecting, retrieve staged
   files and request a human decision in clients supporting MCP forms.

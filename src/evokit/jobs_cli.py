@@ -154,13 +154,8 @@ def _clients(parser: argparse.ArgumentParser, *, automatic: bool, training: bool
     parser.add_argument(
         "--library", type=Path, help="Private family storage root (default .evokit/experience)"
     )
-    parser.add_argument(
-        "--timeout", type=float, default=180, help="Seconds per external invocation"
-    )
+    _roles(parser, automatic=automatic)
     if automatic:
-        parser.add_argument(
-            "--agent", choices=_ADAPTERS, default="codex", help="Worker (default codex)"
-        )
         parser.add_argument("--tools", type=Path, help="Fixed JSON policy for mediated tool calls")
         parser.add_argument(
             "--strict", action="store_true", help="Require isolated command agents for every role"
@@ -178,8 +173,25 @@ def _clients(parser: argparse.ArgumentParser, *, automatic: bool, training: bool
                 action="store_true",
                 help="Try one strategy trial after completion. Requires --family and --reviewer",
             )
+
+
+def _roles(
+    parser: argparse.ArgumentParser, *, automatic: bool = False, project: bool = False
+) -> None:
+    parser.add_argument(
+        "--timeout", type=float, default=180, help="Seconds per external invocation"
+    )
+    if automatic:
+        parser.add_argument(
+            "--agent", choices=_ADAPTERS, default="codex", help="Worker (default codex)"
+        )
     else:
-        parser.add_argument("--agent", choices=(*_ADAPTERS, "mcp"), required=True)
+        parser.add_argument(
+            "--agent",
+            choices=(*_ADAPTERS, "mcp"),
+            required=not project,
+            default="mcp" if project else None,
+        )
     parser.add_argument("--reviewer", choices=_ADAPTERS, help="Separate trusted review client")
     for prefix in ("", "review-"):
         parser.add_argument(f"--{prefix}model")

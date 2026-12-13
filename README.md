@@ -16,20 +16,50 @@ It can also improve an existing system on a fixed set of scored tasks.
 **Source preview for 0.2.0.** Use this checkout for the new commands. Published
 0.1.11 packages support the manual workflow.
 
+## Start here
+
+With Python 3.11+, Git, uv and your configured client, run **one** setup
+command from this directory. DSH also needs Node 24, npm and pnpm. Keep
+the checkout in place and open a new conversation after installation.
+
+| Client | Install the matching engine and plugin |
+| --- | --- |
+| Codex | `python3 scripts/setup_plugin.py codex` |
+| DeepSeek Harness | `python3 scripts/setup_plugin.py dsh` |
+
+Use `--dry-run` to see the commands first. To try a full measured generation
+without an account or an installation, run `uv tool run --from . evokit demo`.
+It uses scripted agents and real Python processes in a temporary project.
+
+## Improve a project
+
+To try this on a small, deliberately flawed ranker, open
+[`examples/retrieval`](examples/retrieval) as your project. It comes with
+12 synthetic searches and relevance labels. You can point the same workflow
+at your own repository.
+
+In the repository, ask **"Use EvoKit to improve this project's retrieval
+Hit@5. Keep latency within 10% of the baseline. Show the evidence and patch."**
+The bundled skill uses the host's terminal. You can also preview directly.
+
+```console
+evokit evolve "Improve retrieval Hit@5" --latency-ratio 1.1
+```
+
+Preview reads local files only. Check the selected scope, tests, metric and
+run cap. With `--execute`, Python stages a private copy, checks the scorer,
+then starts META. Project code runs with host permissions. Use trusted
+projects only. A configured independent reviewer can automate review.
+Otherwise the operator decides which changes to run. See the
+[project walkthrough](docs/projects.md) for discovery, generated cases,
+resume and delivery.
+
 ## Use EvoKit in chat
 
 Ask **"Use EvoKit to sort these names, remove duplicates and return a text
 file. Grace, Ada, Grace."** The current agent works through the task with
 the Python controller and brings the result back to the conversation.
 No Studio window, scenario YAML or second model login is required.
-
-From this checkout, install the matching engine once with
-`uv tool install .` and make sure `evokit` is on PATH. Then choose your client.
-
-| Client | One-time setup from this checkout |
-| --- | --- |
-| Codex | Run `codex plugin marketplace add .` then `codex plugin add dsh-evokit@evokit-local`. Open a fresh conversation. |
-| DSH | Run `npm pack ./integrations/dsh --ignore-scripts` then `dsh plugin --profile web add ./dsh-evokit-0.2.0.tgz`. Reopen `dsh web`, or replace `web` with your usual DSH profile. |
 
 See [in-chat tasks](docs/chat.md) for prerequisites, an MCP-only setup,
 human review and recovery. The active conversation can consume model quota.

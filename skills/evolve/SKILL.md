@@ -9,6 +9,10 @@ metadata:
 
 ## Summary
 
+For a new project with a goal and no bound configuration, use the bundled
+`onboard` skill and the trusted host's `evokit evolve` preview first.
+For a saved project experiment use `evokit evolve --resume DIR`.
+
 Use the improver profile and pass the scenario YAML path as `config` on every
 call. Start with `scenario_describe` for the editable scope, task counts and
 domain primer. Read `meta_status` to learn the current phase, step ID and base.

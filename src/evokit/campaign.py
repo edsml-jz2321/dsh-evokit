@@ -139,8 +139,26 @@ class Campaign:
             )
 
     def _ask(self, agent: Agent, goal: str, state: dict) -> list[dict]:
-        """Build the role's public view and validate its reply against a host-owned schema."""
+        request = self.request(goal, state)
+        reply = dispatch(self._directory / "dispatch", state["step_id"], agent, request)
+        jsonschema.validate(reply, request["response_schema"])
+        return reply["candidates" if state["phase"] == "propose" else "approvals"]
+
+    def request(self, goal: str, state: dict) -> dict:
+        """Build the current proposal or operator review request without dispatching it.
+
+        Args:
+            goal (str): Public objective for the active campaign.
+            state (dict): Proposal or review checkpoint from the controller.
+
+        Returns:
+            dict: Public evidence and reply schema for the requested role.
+        """
+        if state["phase"] not in {"propose", "review"}:
+            raise ValueError("No pending proposal or review")
         ws = self._ws
+        contract = ws.contract_read() or {}
+        maximum = contract.get("max_proposals")
         request: dict[str, Any] = {
             "goal": goal,
             "generation": state["generation"],
@@ -161,9 +179,20 @@ class Campaign:
                 files=ws.version_files(state["base"]),
                 failures=ws.cards(state["diagnosis_run"], details=False, limit=64),
             )
+            if maximum is not None:
+                spec["maxItems"] = maximum
+                request["instruction"] += f" Submit at most {maximum} candidate(s)."
+            if maximum is not None and state["generation"] > 1:
+                request["comparisons"] = self._meta.comparisons()[-12:]
+                request["prior_attempts"] = [
+                    {"id": p["id"], "mechanism": p["mechanism"][:512], "targets": p["targets"][:16]}
+                    for p in ws.proposals()[-12:]
+                ]
         else:
             key = "approvals"
             spec = APPROVALS
+            if maximum is not None:
+                spec = {**APPROVALS, "maxItems": len(state["proposals"])}
             request.update(
                 role="reviewer",
                 instruction=(
@@ -186,9 +215,7 @@ class Campaign:
             raise ValueError("Campaign request exceeds 1 MiB. Use manual META input.")
         if any(canonical(str(p))[1:-1] in encoded for p in (ws.root, ws.state)):
             raise ValueError("Campaign request contains a workspace path")
-        reply = dispatch(self._directory / "dispatch", state["step_id"], agent, request)
-        jsonschema.validate(reply, schema)
-        return reply[key]
+        return request
 
     def _reviews(self, state: dict) -> list[dict]:
         """Read the retained snapshots independently of agent-supplied patch text."""

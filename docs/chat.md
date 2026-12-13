@@ -25,6 +25,10 @@ Use the host's normal file permissions to select relevant source text.
 
 ## Install once
 
+For a single setup command, follow [Start here](../README.md#start-here).
+Use the manual steps below for custom environments. For repository changes,
+the bundled skill uses the host's [project workflow](projects.md).
+
 Use the 0.2.0 source checkout for both the Python engine and plugin.
 The published 0.1.11 packages predate chat mode. Install Python 3.11+,
 Git and uv. Run these commands once from the repository root.

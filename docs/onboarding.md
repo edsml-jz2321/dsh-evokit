@@ -1,5 +1,8 @@
 # Onboard a scenario
 
+For a new repository start with [a goal and automatic discovery](projects.md).
+Use this guide when the project needs its own scoring or execution protocol.
+
 For one-off goals, see [Run a task](run.md). A scored scenario needs a trusted
 scorer and a stable set of tasks. Choose the ordinary host protocol below or
 an [isolated command with explicit runner files](sandbox-scenario.md).

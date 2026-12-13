@@ -1,13 +1,18 @@
 ---
 name: evokit
-description: Run a plain-language task in this conversation with EvoKit. Plan files, generate checks, revise against measured failures, inspect results or continue a saved job. Use for an EvoKit goal without a scenario YAML.
+description: Use EvoKit in Codex or DSH to run a task, improve a repository, start self-evolution, verify work or resume a job. Supports 自进化 and 优化当前项目.
 ---
 
 # EvoKit in chat
 
 ## Summary
 
-Use the connected EvoKit chat tools. Carry the user's goal through the
+For an existing project, route to the bundled `onboard` skill. Start with
+a read-only `evokit evolve "GOAL"` preview via the host in the project root.
+For an offline tour, run `evokit demo`. Never treat chat inputs as paths
+or send commands to the chat server.
+
+For a standalone deliverable use the connected EvoKit chat tools. Carry the user's goal through the
 workflow in this conversation. The Python controller chooses the next
 step and measures actual files. Do not open Studio, launch another agent
 CLI, or ask the user to prepare a scenario or scorer.

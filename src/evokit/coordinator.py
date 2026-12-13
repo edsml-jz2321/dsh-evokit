@@ -33,6 +33,15 @@ CONTRACT_SCHEMA = {
     ],
     "properties": {
         "objective": _text("What the epoch optimizes, in plain words."),
+        "require_improvement": {
+            "type": "boolean",
+            "description": "Require selection gain above noise even for a generic change.",
+        },
+        "max_proposals": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Optional maximum proposals in each managed generation.",
+        },
         "guards": {
             "type": "object",
             "additionalProperties": False,

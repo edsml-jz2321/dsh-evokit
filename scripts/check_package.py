@@ -38,6 +38,17 @@ with zipfile.ZipFile(wheel) as archive:
         assert f"{script} = evokit.cli:main" in console, script
     schema = json.loads(archive.read("evokit/proposal.schema.json"))
     jsonschema.Draft202012Validator.check_schema(schema)
+    for module in (
+        "project",
+        "project_eval",
+        "project_function",
+        "project_demo",
+        "project_scan",
+        "case_design",
+        "project_cli",
+    ):
+        path = f"evokit/{module}.py"
+        assert archive.read(path) == (root / "src" / path).read_bytes(), path
     for name in ("index.html", "app.js", "style.css"):
         path = f"evokit/studio/{name}"
         assert archive.read(path) == (root / "src" / path).read_bytes(), path
@@ -50,6 +61,7 @@ sdist = root / "dist" / f"dsh_evokit-{version}.tar.gz"
 with tarfile.open(sdist) as archive:
     names = archive.getnames()
     assert any(name.endswith("/.agents/plugins/marketplace.json") for name in names)
+    assert any(name.endswith("/scripts/setup_plugin.py") for name in names)
     assert not any(
         "/.dp/" in name or name.endswith(("runtime.json", "runtime-files.json", ".pyc"))
         for name in names

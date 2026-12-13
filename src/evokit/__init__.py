@@ -9,6 +9,7 @@ from .harness import Harness, Step
 from .library import StrategyLibrary
 from .meta import Meta
 from .practice import PracticeScenario
+from .project import Project
 from .records import RecordStore
 from .scenario import CommandScenario, Result, Scenario, StageCache, Task
 from .secondary import paired_defined_guard, paired_quality_noise
@@ -22,6 +23,7 @@ __all__ = [
     "ControlledAgent",
     "EvaluationScenario",
     "PracticeScenario",
+    "Project",
     "StrategyLibrary",
     "StrategyTrainer",
     "Campaign",

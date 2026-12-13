@@ -1,0 +1,12 @@
+{"query":"Where can I see my receipt?","scores":{"billing":0.94,"shipping":0.8,"returns":0.7,"orders":0.6,"profile":0.5,"stock":0.4,"contact":0.3,"coupons":0.2},"expected_ids":["billing"]}
+{"query":"Can I change my delivery address?","scores":{"billing":0.6,"shipping":0.94,"returns":0.4,"orders":0.3,"profile":0.2,"stock":0.1,"contact":0.8,"coupons":0.7},"expected_ids":["shipping"]}
+{"query":"How do I exchange a sweater?","scores":{"billing":0.3,"shipping":0.2,"returns":0.94,"orders":0.8,"profile":0.7,"stock":0.6,"contact":0.5,"coupons":0.4},"expected_ids":["returns"]}
+{"query":"Show my past purchases","scores":{"billing":0.8,"shipping":0.7,"returns":0.6,"orders":0.94,"profile":0.4,"stock":0.3,"contact":0.2,"coupons":0.1},"expected_ids":["orders"]}
+{"query":"Edit my display name","scores":{"billing":0.5,"shipping":0.4,"returns":0.3,"orders":0.2,"profile":0.94,"stock":0.8,"contact":0.7,"coupons":0.6},"expected_ids":["profile"]}
+{"query":"Is the blue one in stock?","scores":{"billing":0.2,"shipping":0.1,"returns":0.8,"orders":0.7,"profile":0.6,"stock":0.94,"contact":0.4,"coupons":0.3},"expected_ids":["stock"]}
+{"query":"How can I speak with someone?","scores":{"billing":0.7,"shipping":0.6,"returns":0.5,"orders":0.4,"profile":0.3,"stock":0.2,"contact":0.94,"coupons":0.8},"expected_ids":["contact"]}
+{"query":"Where do I enter a discount code?","scores":{"billing":0.4,"shipping":0.3,"returns":0.2,"orders":0.1,"profile":0.8,"stock":0.7,"contact":0.6,"coupons":0.94},"expected_ids":["coupons"]}
+{"query":"Track my parcel","scores":{"billing":0.1,"shipping":0.94,"returns":0.7,"orders":0.6,"profile":0.5,"stock":0.4,"contact":0.3,"coupons":0.2},"expected_ids":["shipping"]}
+{"query":"How do I print an invoice?","scores":{"billing":0.94,"shipping":0.5,"returns":0.4,"orders":0.3,"profile":0.2,"stock":0.1,"contact":0.8,"coupons":0.7},"expected_ids":["billing"]}
+{"query":"How can I check the status of a refund?","scores":{"billing":0.3,"shipping":0.2,"returns":0.94,"orders":0.8,"profile":0.7,"stock":0.6,"contact":0.5,"coupons":0.4},"expected_ids":["returns"]}
+{"query":"Change my email preferences","scores":{"billing":0.8,"shipping":0.7,"returns":0.6,"orders":0.5,"profile":0.94,"stock":0.3,"contact":0.2,"coupons":0.1},"expected_ids":["profile"]}

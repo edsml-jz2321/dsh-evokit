@@ -1377,6 +1377,8 @@ class Workspace(Coordinator):
             if comparison["net"] > threshold:
                 verdict = "promote"
                 reasons = ["Paired net gain exceeds measured noise threshold"]
+            elif (self.contract_read() or {}).get("require_improvement"):
+                reasons = ["Selection gain must exceed measured noise for this contract"]
             elif comparison["net"] >= 0 and rationale.strip():
                 verdict = "adopt-no-harm"
                 reasons = ["Nonnegative paired net with explicit generic-change rationale"]

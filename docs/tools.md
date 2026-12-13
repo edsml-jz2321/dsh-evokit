@@ -11,6 +11,12 @@ without a scenario. Form-capable clients can also request a human
 decision with `task_review`. The trusted host's
 [run, status, decide and resolve](run.md) commands remain CLI-only.
 
+The trusted CLI also supports [evolve and demo](projects.md). The
+`evolve` command previews the project by default. Only `--execute` starts
+or advances project runs. Generated contracts set `max_proposals` to one
+per generation and `require_improvement` to true. Omitting these optional
+contract fields retains the existing portfolio and no-harm rules.
+
 ## Scenario profiles
 
 The default **improver** profile exposes 19 base tools, including `meta_status`

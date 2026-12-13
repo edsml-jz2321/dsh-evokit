@@ -1,15 +1,56 @@
 ---
 name: onboard
-description: Onboard an existing repository as an evokit scenario by finding editable artifacts, stable tasks and a run-and-score entrypoint, then scaffolding and checking the integration.
+description: Use EvoKit to improve the current project from a goal, set up self-evolution, discover tests or generate and verify examples, and connect custom scored tasks. 现有项目接入、自动评测与自进化。
 ---
 
 # Onboard a system
 
 ## Summary
 
-Use this workflow for a system with repeatable, scored tasks. For a standalone
-deliverable, the trusted host can use `evokit run` with a goal and an agent,
-omitting `--config`. Keep that task separate from scored META campaigns.
+Start with the user's goal in the current repository. Use the host's normal
+project permissions and terminal. Keep the user in the current conversation.
+For one-off deliverables use the `evokit` skill. The chat MCP tools accept
+text only. If host commands are unavailable, give the user the preview command.
+
+## Start from a goal
+
+1. Run `evokit evolve "GOAL"` in the project with the goal as one literal
+   argument. This preview never executes project code or makes model calls.
+   Keep secrets out of the goal. Do not read hidden cases or private records.
+2. Check the selected files, tests, metric, interpreter and budget against
+   the user's objective. Narrow with `--editable` as needed. Use actual
+   project evidence to choose among discovered functions, predictors and
+   datasets. Use `--function src/model.py:rank`, `--metric hit@5` or
+   `--dataset cases.json` only when justified. Map generation and relative
+   latency limits to `--max-generations` and `--latency-ratio`. A run count
+   does not enforce token or model cost limits. Do not silently drop a constraint.
+3. Resolve missing decisions from the repository first. Ask only about
+   remaining business rules, trust, permissions or spending. Never guess gold
+   labels or choose tests unrelated to the objective. For an existing custom
+   scorer use the scenario workflow below.
+4. With authorization for trusted project execution, repeat with
+   `--execute`. Save the exact state path. Use independently configured
+   `--agent` and `--reviewer` only if authorized for those roles and costs.
+   Without those options the current conversation can provide proposals.
+   A paused experiment has no background agent. After a lost response, read
+   `evokit evolve --resume DIR` before taking another step.
+5. For `needs_designer`, follow `design.request`. Save just the proposed
+   cases array to `design.path` and repeat with the same `--state DIR`.
+   At `draft`, send only `design.request` to a separate authorized judge.
+   Use `--case-review FILE` with that judge's response wrapped as
+   `{"request_id":"...","reply":{...}}` using `design.request_id`.
+   Disagreement stops the run. If objective truth is unavailable, report
+   what is missing. Never pass unverified drafts as trusted datasets.
+6. At `propose`, use only the public request, previously measured comparisons
+   and a general fix. Save the JSON response matching `request.response_schema`
+   to a private file outside the source. Call
+   `evokit evolve --resume DIR --execute --step-id ID --reply FILE`.
+   At `review`, show the actual diff to an independent reviewer or the
+   operator. Use the same command for the authorized decision. Never approve
+   your own candidate or attribute a model decision to the user.
+7. Report measured selection results, confirmation, accepted files and any
+   limitations. The original checkout stays unchanged. Only integrate the
+   accepted changes into the source if the user authorized it.
 
 ## Define the scenario
 

@@ -24,6 +24,11 @@ without a model or provider key.
 
 ## Start in chat from the source checkout
 
+For one-step setup from the source root, run
+`python3 scripts/setup_plugin.py dsh`. This installs the engine and
+plugin together. Reopen your DSH profile. Ask EvoKit to improve the
+current project or try `evokit demo` offline. The manual alternative follows.
+
 Use Python 3.11+, uv, Git, Node 24, npm, pnpm and a configured DSH client.
 Chat requires the source version of **both** components. Start in the
 repository root in a shell with `EVOKIT_CONFIG`, `EVOKIT_MCP_PROFILE`

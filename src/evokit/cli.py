@@ -24,6 +24,8 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] in {
         "init",
         "doctor",
+        "evolve",
+        "demo",
         "run",
         "auto",
         "studio",
@@ -34,6 +36,8 @@ def main() -> None:
     }:
         if sys.argv[1] in {"init", "doctor"}:
             from .onboarding import run_cli
+        elif sys.argv[1] in {"evolve", "demo"}:
+            from .project_cli import run_cli
         else:
             from .jobs_cli import run_cli
 
@@ -42,6 +46,12 @@ def main() -> None:
             if result is None:
                 return
             print(json.dumps(result, indent=2, allow_nan=False))
+            if sys.argv[1] == "evolve" and result.get("phase") in {
+                "calibration_failed",
+                "blocked",
+                "disputed",
+            }:
+                raise SystemExit(2)
             if any(c["status"] == "fail" for c in result.get("checks", {}).values()):
                 raise SystemExit(2)
         except Exception as exc:
@@ -51,7 +61,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="evokit")
     parser.add_argument(
         "command",
-        help="Tool name, auto, studio, run, learn, status, decide, resolve, init, doctor, tools, mcp, export or import",
+        help="Tool name, evolve, demo, auto, studio, run, learn, status, decide, resolve, init, doctor, tools, mcp, export or import",
     )
     parser.add_argument("internal", nargs="*")
     parser.add_argument("--config")

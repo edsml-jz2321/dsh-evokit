@@ -190,6 +190,9 @@ class Meta:
                 raise ValueError(
                     "Managed META requires diagnosis, selection and confirmation tasks"
                 )
+            if isinstance(contract, dict) and type(contract.get("max_proposals")) is int:
+                if contract["max_proposals"] < min_proposals:
+                    raise ValueError("Proposal maximum is below the requested minimum")
             frozen = ws._record_contract(contract)
             settings = {
                 "revision": 1,
@@ -356,6 +359,8 @@ class Meta:
         if phase == "propose":
             if reply is _FINISH:
                 return self._stop(state, "host_finished")
+            if "max_proposals" in contract and len(reply) > contract["max_proposals"]:
+                raise ValueError("Too many proposals for the frozen maximum")
             state["proposals"] = self._portfolio(state, reply)
             return Step("review", state, waiting_for="operator")
         if phase == "review":
