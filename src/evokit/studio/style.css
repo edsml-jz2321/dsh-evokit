@@ -575,12 +575,32 @@ fieldset {
   max-height: 10em;
   overflow: auto;
 }
+#workflow { margin-bottom: 16px; }
+#workflow .heading { flex-wrap: wrap; }
+#evidence, #evidence-reason, #generations {
+  font: var(--meta);
+  color: var(--label);
+}
+#evidence-reason, #generations { margin-top: 8px; }
+#generations {
+  padding: 8px 12px;
+  background: var(--surface);
+  border-inline-start: 2px solid var(--progress-fill);
+  list-style: none;
+}
+#generations li {
+  display: grid;
+  grid-template-columns: 3ch minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+#generations strong { color: var(--text); }
 #stages {
   display: flex;
   gap: 4px;
   list-style: none;
   padding: 0;
-  margin-bottom: 24px;
+  margin-top: 8px;
 }
 #stages li {
   flex: 1;

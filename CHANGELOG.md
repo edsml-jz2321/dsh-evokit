@@ -7,8 +7,13 @@
   files and request a human decision in clients supporting MCP forms.
   The native DSH plugin still selects the improver profile for a bound
   scenario. Use `EVOKIT_MCP_PROFILE=improver` for unbound scenario tools.
-- Add `evokit auto` to generate and audit checks before drafting, evaluate
-  revisions through META and request human decisions on unresolved criteria.
+- Coordinate automatic jobs with `Meta.for_goal` or `evokit auto`. Keep
+  `AutoRun` available. Report the experiment phase and evidence level.
+  Split three or more checks into diagnosis, selection and confirmation.
+  Compare revisions on one or two shared checks without claiming hidden
+  confirmation. Route unscored work to human review.
+- Support the full 1 MiB task file map during revision experiments.
+  The scenario tool `version_files` retains its 512 KiB response limit.
 - Add the local `evokit studio` interface for goals, attachments, progress,
   inspection, downloads and review.
 - Connect TaskRun and META through opt-in task families. Compare strategies

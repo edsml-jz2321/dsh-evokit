@@ -1,17 +1,16 @@
 ---
 name: automatic-jobs
-description: Start from a goal, generate a test suite, evolve a draft and inspect the result.
+description: Run a goal with META, compare revisions and interpret the evidence for a decision.
 ---
 
 # From one goal to a reviewed result
 
 ## Summary
 
-`evokit auto` accepts a natural-language goal. A Python workflow calls
-[TaskRun](run.md) to plan and write files. Before drafting, a designer and
-an auditor work out how to score the result. [META](campaign.md) can then
-compare proposed revisions on the frozen tests. The host stages files in
-the job directory and leaves your source tree unchanged.
+Give META a goal in [chat](chat.md), Studio, the CLI or Python. It coordinates
+planning, scoring, revision experiments and acceptance. [TaskRun](run.md)
+produces the initial files. The host stages the result in a private job
+directory and leaves your source tree unchanged.
 
 ## Start a job
 
@@ -59,27 +58,71 @@ The first draft starts numbering at zero. The improved catalog should pass
 all 12 checks with one adoption. The poem has no objective acceptance rule.
 It should stop at `review` with a staged file for you to read.
 
-## How the host decides
+## How META decides
 
-1. Freeze deliverable paths and criteria. Ask for [declarative checks](evaluation.md).
-   Validate their shape, run positive and negative examples and audit the
-   suite before drafting. Allow two design attempts. An unusable suite leads
-   to human review.
-2. Draft with the active [family strategy](learning.md), if configured.
-   With at least six checks and at most 512 KiB of draft text, use META.
-   Split the checks into diagnosis, selection and hidden confirmation.
-   The improver gets public failure information. The reviewer sees the
-   before and after files. Only reviewed changes can enter paired comparison
-   and confirmation. The host creates the diff and controls adoption.
-3. For smaller suites or larger drafts, use bounded TaskRun corrections.
-   This path can use all check feedback and never claims a hidden comparison.
-   `--max-generations` limits generations or corrections to 1 through 20,
-   with a default of 3. These limits count iterations and do not cap bills.
-4. Recheck all files against the complete suite. Require a final assessment
-   of the files against the goal and inputs. Missing coverage, failed checks,
-   stated limitations or an adverse final assessment require human review.
-   An operational failure can block the job. Human acceptance preserves
-   the actual score and records who made the decision.
+Before drafting, META fixes the deliverables and criteria, requests
+[objective checks](evaluation.md), validates them and asks an auditor to
+review the suite. It allows two design attempts. The improver sees public
+failure details and proposes changes to the files. The scoring rules stay
+fixed throughout the experiment.
+
+```mermaid
+flowchart TD
+    Goal[User goal] --> Plan
+    subgraph META [META goal workflow]
+        Plan[Plan deliverables] --> Suite[Design, audit and freeze checks]
+        Suite --> Draft[TaskRun writes the first draft]
+        Draft -->|Scored| Base
+        subgraph Trials [Revision experiments]
+            Base[Measure the current version] --> Need{Try a revision?}
+            Need -->|Yes| Propose[Diagnose failures and propose a change]
+            Propose --> Review{Reviewer approves?}
+            Review -->|Yes| Compare[Compare both versions on matching checks]
+            Compare --> Gate{Pass the comparison?}
+            Review -->|No| Keep[Keep current version]
+            Gate -->|No| Keep
+            Gate -->|Paired| Adopt[Use the revision]
+            Gate -->|Split| Confirm{Pass hidden confirmation?}
+            Confirm -->|Yes| Adopt
+            Confirm -->|No| Keep
+            Keep --> Need
+            Adopt --> Base
+        end
+        Need -->|No| Verify[Check the result against the goal]
+        Draft -->|No objective checks| Human[Human decision]
+        Verify -->|Unresolved| Human
+        Verify -->|Accepted| Result[Record the outcome]
+        Human --> Result
+    end
+    Result -. Family enabled .-> Feedback[Save experience]
+    Feedback -. Eligible for learning .-> Trial[Separate strategy trial]
+    Trial -->|Confirmed improvement| Next[New strategy for later jobs]
+```
+
+The `evidence.level` field explains what the experiment can establish.
+
+| Frozen checks | Level | How META evaluates a change |
+| --- | --- | --- |
+| 3 or more | `split` | Use disjoint diagnosis, selection and confirmation sets. A candidate must pass the selection gate and hidden confirmation before adoption. With 3–5 checks, just one check is held out. |
+| 1 or 2 | `paired` | Score both versions on the same checks. Keep a reviewed change only if it improves the score without breaking any passing check. There is no hidden set. |
+| 0 | `unscored` | Stage the draft for human judgment. No measured improvement can be claimed. |
+
+For example, a single check can show that a revised list matches the
+sorted, unique input. It says nothing about performance on other lists.
+To change the advice used by later jobs, enable [family learning](learning.md)
+with a separate reviewer. The strategy trial needs at least six distinct,
+comparable cases. A failed trial leaves the existing strategy in place.
+
+Each draft or revision must fit the 1 MiB limit for a file map encoded
+as canonical JSON. The check count determines the comparison method.
+`--max-generations` accepts 1 through 20 and defaults to 3. This limits
+iterations. Set provider spending limits separately.
+
+Before automatic acceptance, all checks must pass, coverage must be
+complete and a verifier must approve the actual files against the goal
+and inputs. Failed checks, stated limitations or an adverse assessment
+require human review. Human approval preserves the measured score.
+An operational failure can block the job.
 
 By default, review uses fresh calls to the same client and reports
 `reviewer=shared`. Set `--reviewer` for separate calls to a second client.
@@ -99,6 +142,17 @@ Trusted clients with other capabilities remain under your control.
 
 ## Inspect and continue
 
+For an automatic job, `mode` is `meta`. Check `phase` for the job's next
+action, `meta_phase` for experiment progress and `evidence.reason` for the
+choice of comparison. The number of checks is in `evidence.checks`. Each entry in
+`metrics.comparisons` records a prediction, the measured net gain, fixes,
+regressions and the adoption decision. The next proposal receives a
+summary of the latest public comparison. Confirmation scores stay private.
+In Python, create the job with `Meta.for_goal(directory, agent, reviewer)`
+and call `run(goal)`. Use `status(detail=True)` to inspect `meta_history`
+without starting a new experiment. The `AutoRun` entry point remains
+available.
+
 Use the returned state directory and the latest step ID. Replace the
 placeholders below. Choose a single decision after reading the files.
 
@@ -108,6 +162,10 @@ evokit decide --state DIR --step-id ID --accept
 evokit decide --state DIR --step-id ID --reject "Missing the totals"
 evokit auto --state DIR --resume
 ```
+
+Keep the engine version that started an unfinished job. A frozen scorer
+is bound to its source files. Changing those files can block a resume,
+including upgrades from an earlier preview.
 
 On resume, repeat the original client, family, learning and sandbox flags.
 Omit inputs and limits. A final rejection closes this automatic job.

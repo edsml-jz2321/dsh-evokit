@@ -29,11 +29,12 @@ def introduced_literal(
             chunks.append(name)
         old, new = before.get(name, b""), after.get(name, b"")
         try:
-            chunks.extend(
-                line[2:]
-                for line in difflib.ndiff(old.decode().splitlines(), new.decode().splitlines())
-                if line.startswith("+ ")
-            )
+            # Only the added lines matter. ndiff also tries to align characters
+            # across every pair of replaced lines, even for unrelated drafts.
+            left, right = old.decode().splitlines(), new.decode().splitlines()
+            for tag, _, _, start, stop in difflib.SequenceMatcher(None, left, right).get_opcodes():
+                if tag in {"insert", "replace"}:
+                    chunks.extend(right[start:stop])
         except UnicodeDecodeError:
             chunks.append(new.decode("utf-8", errors="replace"))
     text = "\n".join(chunks)

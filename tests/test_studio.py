@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from threading import Event, Thread
 
 import pytest
-from test_auto import POEM, respond
+from test_auto import GOAL, POEM, respond
 
 from evokit import AutoRun
 from evokit.storage import Ledger, atomic_json
@@ -150,6 +150,22 @@ def test_studio_resumes_persistent_job_and_accepts_only_current_actions(tmp_path
         assert request(server, path + "/" + action, reply)[0] == 409
 
 
+def test_studio_exposes_recorded_meta_stages_only_in_task_detail(tmp_path):
+    root = tmp_path / "jobs"
+    root.mkdir(mode=0o700)
+    job_id = "a" * 32
+    AutoRun(root / job_id, respond).run(GOAL)
+    with online(root, AutoRun) as server:
+        _, listing = request(server)
+        assert "meta_history" not in listing["jobs"][0]
+        code, job = request(server, f"/api/jobs/{job_id}")
+        assert code == 200 and job["mode"] == "meta"
+        assert job["evidence"]["level"] == "split" and job["evidence"]["checks"] == 12
+        phases = [event["phase"] for event in job["meta_history"] if event["generation"] == 1]
+        assert phases.index("diagnosis") < phases.index("evaluate") < phases.index("confirm")
+        assert job["progress"][0]["passed"] < job["progress"][-1]["passed"]
+
+
 @pytest.mark.parametrize("action", ["accept", "reject"])
 def test_studio_can_poll_and_reopen_real_automatic_decisions(tmp_path, action):
     root = tmp_path / "jobs"
@@ -163,6 +179,8 @@ def test_studio_can_poll_and_reopen_real_automatic_decisions(tmp_path, action):
         path = f"/api/jobs/{data['id']}"
         review = idle(server, path)
         assert review["phase"] == "review" and "error" not in review
+        assert review["evidence"]["level"] == "unscored" and review["evidence"]["reason"]
+        assert not review.get("meta_history")
         reply = {"step_id": review["step_id"], "feedback": "Reader decision"}
         assert request(server, path + "/" + action, reply)[0] == 202
         final = idle(server, path)

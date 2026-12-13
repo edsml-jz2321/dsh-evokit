@@ -1,7 +1,7 @@
 """evokit public Python facade: three-piece adapters and the workspace lifecycle."""
 
 from .agents import Agent, make_agent
-from .auto import AutoRun
+from .auto import AutoRun, MetaRun
 from .campaign import Campaign
 from .controlled import ControlledAgent
 from .evaluation import EvaluationScenario
@@ -29,6 +29,7 @@ __all__ = [
     "make_agent",
     "Harness",
     "Meta",
+    "MetaRun",
     "Step",
     "RecordStore",
     "CommandScenario",

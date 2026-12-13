@@ -1,4 +1,4 @@
-"""Freeze a goal-specific evaluation before drafting, then evolve the staged files."""
+"""META goal controller for evaluation design, experimentation, delivery and learning."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 import jsonschema
 
 from .agents import Agent
+from .analysis import split_tasks
 from .controlled import ControlledAgent
 from .dispatch import dispatch, resolve
 from .evaluation import EvaluationScenario, suite_request
@@ -18,6 +19,7 @@ from .harness import Harness, Step
 from .isolation import validate_command
 from .library import StrategyLibrary
 from .meta import Meta
+from .paired import PairedTrial
 from .revisions import candidate, revision_request
 from .storage import Ledger, atomic_json, digest, file_lock
 from .task_run import (
@@ -32,10 +34,9 @@ from .task_run import (
 from .training import StrategyTrainer
 from .workspace import Workspace
 
-_MINIMUM = 6
 _DRAFT = (
     "Use exact portable paths without glob characters. Choose observable criteria "
-    "and keep the complete draft under 512 KiB. No executable grading scripts."
+    "and keep the complete serialized file map within 1 MiB. No executable grading scripts."
 )
 _PROGRAM = (
     " If the goal asks for an executable and does not prescribe another interface, "
@@ -51,6 +52,7 @@ _FIELDS = (
     "evaluation",
     "feedback",
     "mode",
+    "evidence",
     "suite_id",
     "audit",
     "reviewer",
@@ -61,6 +63,32 @@ _FIELDS = (
     "family",
     "strategy_version",
 )
+
+
+def _evidence(scenario: EvaluationScenario, seed: int, *, disclosed: bool = False) -> dict:
+    """Select the strongest evaluation justified by the actual frozen partitions."""
+    tasks = scenario.tasks()
+    splits = split_tasks(tasks, seed=seed)
+    if not tasks:
+        level = "unscored"
+        reason = "No audited objective checks are available. Human review is required."
+    elif disclosed or not all(splits[name] for name in ("diagnosis", "selection", "confirmation")):
+        level = "paired"
+        reason = (
+            "Earlier revisions have already used these checks."
+            if disclosed
+            else "The checks cannot form three disjoint sets."
+        ) + " Compare both versions on the same checks. No hidden confirmation."
+    else:
+        level = "split"
+        count = len(splits["confirmation"])
+        reason = (
+            f"{len(splits['diagnosis'])} for diagnosis, {len(splits['selection'])} for selection "
+            f"and {count} reserved for confirmation."
+        )
+        if count == 1:
+            reason += " A single confirmation check provides limited evidence."
+    return {"level": level, "reason": reason, "checks": len(tasks)}
 
 
 def _contract(goal: str, count: int, generations: int) -> dict:
@@ -80,8 +108,8 @@ def _contract(goal: str, count: int, generations: int) -> dict:
     }
 
 
-class AutoRun:
-    """Run a TaskRun plan, generated evaluation and a closed META epoch.
+class MetaRun:
+    """Control a goal from experiment design through delivery and optional family learning.
 
     Args:
         directory: Private persistent job directory, one per independent goal.
@@ -89,7 +117,7 @@ class AutoRun:
         reviewer: Optional separate auditor and reviewer. Otherwise use fresh
             calls to the worker client and report that the client is shared.
         sandbox: Optional isolated runtime for JSON program tests.
-        max_generations: Maximum META generations or small-task revisions.
+        max_generations: Maximum number of META generations.
         binding: Host identity for detecting CLI configuration drift on resume.
         library: Explicit family for reusing advice and retaining terminal experiences.
         learn: Attempt a bounded paired trial after delivery when enough cases exist.
@@ -162,6 +190,7 @@ class AutoRun:
             raise ValueError("Job already started. Choose a fresh directory or resume.")
         data = {
             "goal": goal,
+            "mode": "meta",
             "inputs": inputs,
             "required": required,
             "binding": self._binding,
@@ -193,12 +222,37 @@ class AutoRun:
             phase=step.phase,
             step_id=step.step_id,
             state=str(self._root),
+            meta_phase=data.get("meta_phase", step.phase),
             actions=[]
             if step.terminal
             else ["accept", "reject"]
             if step.waiting_for
             else ["resume"],
         )
+        if detail:
+            events = [event["data"] for event in self._ledger.history()]
+            result["history"] = [
+                {"phase": event["phase"], "generation": event["data"].get("generation")}
+                for event in events
+            ]
+            result["meta_history"] = [
+                {"phase": event["data"]["meta_phase"], "generation": event["data"]["generation"]}
+                for event in events
+                if event["phase"] == "evolve" and "meta_phase" in event["data"]
+            ]
+        # A managed epoch can be several checkpoints ahead of its outer job.
+        # Project only phase names and generations from the inner journal.
+        experiment = self._root / "experiment" / "ledger.jsonl"
+        if (detail or step.phase == "evolve") and experiment.is_file():
+            history = [
+                {"phase": event["data"]["phase"], "generation": event["data"]["data"]["generation"]}
+                for event in Ledger(experiment).history()
+                if event["kind"] in {"meta_started", "meta_step"}
+            ]
+            if history and step.phase == "evolve":
+                result.update(meta_phase=history[-1]["phase"], generation=history[-1]["generation"])
+            if detail:
+                result["meta_history"] = history
         if "suite_id" in data:
             self._suite(data)
         if data.get("learn") and (self._root / "learning.json").is_file():
@@ -213,14 +267,6 @@ class AutoRun:
             result["output"] = str(_verify_output(self._root, data))
             if detail:
                 result["files"] = data["files"]
-        if detail:
-            result["history"] = [
-                {
-                    "phase": event["data"]["phase"],
-                    "generation": event["data"]["data"].get("generation"),
-                }
-                for event in self._ledger.history()
-            ]
         if step.phase in {"plan", "draft"} and (self._root / "draft" / "history.jsonl").is_file():
             result["call_step_id"] = self._task.status()["step_id"]
         return result
@@ -437,6 +483,7 @@ class AutoRun:
                 "suite_id": digest(suite),
                 "scorer_id": digest(scenario.execution_config),
                 "audit": verdict,
+                "evidence": _evidence(scenario, data["seed"]),
             },
         )
 
@@ -444,41 +491,37 @@ class AutoRun:
         task = self._task.resume()
         if task["phase"] != "review" or task["plan"] != data["plan"]:
             raise ValueError("Draft and frozen plan differ")
+        data.update(attempt=task["attempt"], mode="meta")
+        # A retained TaskRun may already have seen full-suite feedback before
+        # the upgrade. Those checks can never serve as fresh confirmation.
+        evidence = _evidence(scenario, data["seed"], disclosed=task["attempt"] > 1)
+        if task["attempt"] == 1 and "evidence" in data and evidence != data["evidence"]:
+            raise ValueError("Frozen evaluation plan changed")
+        data["evidence"] = evidence
+        if evidence["level"] == "split":
+            return Step("evolve", {**data, "generation": 1, "meta_phase": "base_smoke"})
         files = {
             name: (Path(task["output"]) / name).read_bytes().decode()
             for name in data["plan"]["deliverables"]
         }
-        count = len(scenario.tasks())
-        data["attempt"] = task["attempt"]
-        # Once TaskRun has used full-suite feedback it must never reuse those
-        # observations as independent confirmation, even if the draft shrinks.
-        if (
-            task["attempt"] == 1
-            and count >= _MINIMUM
-            and sum(len(v.encode()) for v in files.values()) <= 512 * 1024
-        ):
-            return Step("evolve", {**data, "mode": "meta", "generation": 1})
-        # A tiny suite cannot support a credible split. Use the normal bounded TaskRun loop.
-        summary = scenario.summary(files)
-        if summary["passed"] < count and task["attempt"] < task["max_attempts"]:
-            feedback = "Recheck the following criteria. " + scenario.feedback(summary)
-            if "library" in data:
-                data["failures"].append(feedback)
-            self._task.decide(task["step_id"], passed=False, feedback=feedback)
-            return Step("draft", {**data, "feedback": feedback})
-        return self._stage(
-            {
-                **data,
-                "mode": "task",
-                "generation": task["attempt"] - 1,
-                "stop_reason": "small_suite" if count < _MINIMUM else "snapshot_size",
-                "evaluation": summary,
+        data.update(
+            generation=task["attempt"] - 1,
+            metrics={
+                "proposals": 0,
+                "adoptions": 0,
+                "confirmation": {"decisions": 0, "rate": None},
+                "experiment_cost": {"checks": 0},
+                "comparisons": [],
             },
-            files,
         )
+        if evidence["level"] == "unscored":
+            data.update(stop_reason="unscored", evaluation=scenario.summary(files))
+            return self._stage(data, files)
+        trial = PairedTrial(self._root / "paired", scenario)
+        return Step("evolve", {**data, "base": trial.save(files), "meta_phase": "baseline"})
 
     def _stage(self, data: dict, files: dict) -> Step:
-        data.update(output="result-" + digest(files), files=files)
+        data.update(output="result-" + digest(files), files=files, meta_phase="stopped")
         _stage_output(self._root, data)
         return Step("verify", data)
 
@@ -510,6 +553,12 @@ class AutoRun:
         draft = self._task.status()
         if draft["phase"] != "review" or draft["plan"] != data["plan"]:
             raise ValueError("Draft changed outside the managed job")
+        if data.get("evidence", {}).get("level") == "paired":
+            trial = PairedTrial(self._root / "paired", scenario)
+            if data["meta_phase"] == "stopped":
+                data["evaluation"] = data.pop("incumbent")["summary"]
+                return self._stage(data, trial.load(data["base"]))
+            return trial.advance(step, self._revise, self._review_change)
         with closing(
             Workspace(Path(draft["output"]), scenario, state=self._root / "experiment")
         ) as ws:
@@ -534,9 +583,10 @@ class AutoRun:
                     status = self._approve(step, ws, meta, status)
             data.update(
                 checkpoint=status["step_id"],
+                meta_phase=status["phase"],
                 generation=status["generation"],
                 base=status["base"],
-                metrics=ws.metrics(),
+                metrics={**ws.metrics(), "comparisons": meta.comparisons()},
             )
             progress = data.setdefault("progress", [])
             if status["phase"] == "propose" and len(progress) < status["generation"]:
@@ -554,7 +604,7 @@ class AutoRun:
                 return Step("blocked", {**data, "feedback": status["reason"]}, terminal=True)
             if status["phase"] == "stopped":
                 data["stop_reason"] = status["reason"]
-                files = ws.version_files(ws.current())
+                files = ws._draft_files(ws.current())
                 # Persist the full-suite evidence before contacting the verifier.
                 data["evaluation"] = scenario.summary(files)
                 return self._stage(data, files)
@@ -562,15 +612,17 @@ class AutoRun:
                 raise ValueError("Unexpected META checkpoint")
             return Step("evolve", data)
 
-    def _propose(self, step: Step, ws: Workspace, meta: Meta, status: dict) -> dict:
+    def _revise(self, step: Step, current: dict, failures: list[dict], advice: str) -> dict:
         data = step.data
-        failures = ws.cards(status["diagnosis_run"], details=False, limit=64)
-        selection = ws.results(status["control_run"])
-        missed = sum(row["outcome"] < 1 for row in selection)
-        if not failures and not missed:
-            return meta.finish(status["step_id"])
-        current = ws.version_files(status["base"])
-        advice = f"{missed} of {len(selection)} public control observations failed."
+        comparisons = data["metrics"].get("comparisons", [])
+        if comparisons:
+            last = comparisons[-1]
+            advice += (
+                f" Last measured proposal in generation {last['generation']} predicted "
+                f"{last['predicted_effect']:+g} and scored {last['net']:+g} on public checks "
+                f"({last['fixes']} fixes, {last['breaks']} regressions). "
+                "Use this evidence to refine the mechanism. Preserve passing behaviors."
+            )
         if "library" in data:
             data["failures"].append(advice)
         request = revision_request(
@@ -579,19 +631,15 @@ class AutoRun:
             data["inputs"],
             current,
             failures,
-            status["generation"],
+            data["generation"],
             feedback=advice + " " + data.get("feedback", ""),
+            task_run=True,
         )
         response = self._ask(step, request)
-        change = candidate(current, response)
-        if change is None:
-            return meta.finish(status["step_id"])
-        return meta.submit(status["step_id"], [change])
+        data["attempt"] += 1
+        return response
 
-    def _approve(self, step: Step, ws: Workspace, meta: Meta, status: dict) -> dict:
-        (item,) = status["proposals"]
-        before = ws.version_files(status["base"])
-        after = ws.version_files(item["version"])
+    def _review_change(self, step: Step, before: dict, after: dict, mechanism: str) -> dict:
         if before.keys() != after.keys() or set(after) != set(step.data["plan"]["deliverables"]):
             raise ValueError("The candidate changed deliverable scope")
         verdict = self._review(
@@ -599,14 +647,39 @@ class AutoRun:
             "reviewer",
             "Inspect the actual before and after files for a general improvement matching the goal. "
             "Reject unsafe content, hard-coded test cases and unrelated modifications.",
-            {"before": before, "after": after, "mechanism": item["mechanism"]},
+            {"before": before, "after": after, "mechanism": mechanism},
         )
         step.data["feedback"] = verdict["feedback"]
         if "library" in step.data:
-            step.data["failures"].append(item["mechanism"] + " " + verdict["feedback"])
+            step.data["failures"].append(mechanism + " " + verdict["feedback"])
+        return verdict
+
+    def _propose(self, step: Step, ws: Workspace, meta: Meta, status: dict) -> dict:
+        failures = ws.cards(status["diagnosis_run"], details=False, limit=64)
+        selection = ws.results(status["control_run"])
+        missed = sum(row["outcome"] < 1 for row in selection)
+        if not failures and not missed:
+            return meta.finish(status["step_id"])
+        current = ws._draft_files(status["base"])
+        advice = f"{missed} of {len(selection)} public control observations failed."
+        response = self._revise(step, current, failures, advice)
+        change = candidate(current, response, task_run=True)
+        if change is None:
+            return meta.finish(status["step_id"])
+        return meta.submit(status["step_id"], [change])
+
+    def _approve(self, step: Step, ws: Workspace, meta: Meta, status: dict) -> dict:
+        (item,) = status["proposals"]
+        before = ws._draft_files(status["base"])
+        after = ws._draft_files(item["version"])
+        verdict = self._review_change(step, before, after, item["mechanism"])
         approvals = (
             [{"proposal_id": item["id"], "rationale": verdict["feedback"]}]
             if verdict["passed"]
             else []
         )
         return meta.review(status["step_id"], approvals)
+
+
+# Keep the original SDK import and on-disk auto.jsonl journals usable.
+AutoRun = MetaRun

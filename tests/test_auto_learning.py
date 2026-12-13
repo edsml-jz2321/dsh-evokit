@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from evokit import AutoRun, StrategyLibrary
+from evokit import Meta, StrategyLibrary
 
 CRITERION = "List each stop once in alphabetical order."
 RULE = "For distinct stop lists, remove duplicates before sorting."
@@ -40,11 +40,19 @@ def test_six_revised_jobs_train_once_and_the_seventh_needs_no_revision(tmp_path)
                 "falsification": "No gain on paired route tasks.",
                 "predicted_effect": 2,
             }
-        assert role == "worker"
+        assert role in {"worker", "improver"}
         assert "suite" not in request and "experiences" not in request
         stops = request["inputs"]["stops.txt"].splitlines()
-        corrected = CRITERION in request.get("feedback", "")
-        if corrected or request.get("strategy", {}).get("instructions") == RULE:
+        if role == "improver":
+            assert request["generation"] == 1 and CRITERION in request["feedback"]
+            assert request["files"]["route.txt"].splitlines() == sorted(stops)
+            return {
+                "files": {"route.txt": "\n".join(sorted(set(stops))) + "\n"},
+                "mechanism": RULE,
+                "falsification": "Duplicate stops remain.",
+                "predicted_effect": 1,
+            }
+        if request.get("strategy", {}).get("instructions") == RULE:
             stops = list(set(stops))
         return {"files": {"route.txt": "\n".join(sorted(stops)) + "\n"}}
 
@@ -54,6 +62,10 @@ def test_six_revised_jobs_train_once_and_the_seventh_needs_no_revision(tmp_path)
         context = request["context"]
         if role == "auditor":
             assert context["suite"] == {"checks": [CHECK], "limitations": []}
+        elif role == "reviewer":
+            source = request["inputs"]["stops.txt"].splitlines()
+            assert context["before"]["route.txt"].splitlines() == sorted(source)
+            assert context["after"]["route.txt"].splitlines() == sorted(set(source))
         elif role == "strategy_reviewer":
             assert context["before"] == "" and context["after"] == RULE
         else:
@@ -63,7 +75,7 @@ def test_six_revised_jobs_train_once_and_the_seventh_needs_no_revision(tmp_path)
         return {"passed": True, "feedback": "Verified the requested distinct stop list."}
 
     def job(index):
-        return AutoRun(tmp_path / f"job{index}", client, judge, library=library, learn=True)
+        return Meta.for_goal(tmp_path / f"job{index}", client, judge, library=library, learn=True)
 
     def start(index):
         return job(index).run(
@@ -75,7 +87,10 @@ def test_six_revised_jobs_train_once_and_the_seventh_needs_no_revision(tmp_path)
     for index in range(6):
         result = start(index)
         results.append(result)
-        assert result["phase"] == "accepted" and result["mode"] == "task"
+        assert result["phase"] == "accepted" and result["mode"] == "meta"
+        assert result["evidence"]["level"] == "paired" and result["evidence"]["checks"] == 1
+        assert result["metrics"]["adoptions"] == 1
+        assert result["metrics"]["confirmation"]["decisions"] == 0
         assert result["generation"] == 1
         assert result["evaluation"]["passed"] == result["evaluation"]["total"] == 1
         assert len(library.experiences()) == index + 1
@@ -94,12 +109,14 @@ def test_six_revised_jobs_train_once_and_the_seventh_needs_no_revision(tmp_path)
     roles = [request["role"] for request in requests]
     assert roles.count("strategist") == roles.count("strategy_reviewer") == 1
     assert roles.count("auditor") == roles.count("verifier") == 6
+    assert roles.count("improver") == roles.count("reviewer") == 6
 
     # A new client sees the rule on its first attempt without past job materials.
     library = StrategyLibrary(tmp_path / "pool", "routes")
     previous_calls = len(requests)
     next_job = start(6)
     assert next_job["phase"] == "accepted" and next_job["generation"] == 0
+    assert next_job["metrics"]["proposals"] == 0
     assert next_job["learning"]["phase"] == "waiting"
     assert next_job["learning"]["available"] == 1
     assert (Path(next_job["output"]) / "route.txt").read_text() == "Bay 6\nPark 6\n"

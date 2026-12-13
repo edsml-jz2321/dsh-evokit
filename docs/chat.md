@@ -126,6 +126,12 @@ conversation stops, ask "Use EvoKit to continue job JOB_ID" in a new
 conversation. The job advances when the agent calls a tool. There is
 no unattended agent between turns.
 
+The [META workflow](auto.md#how-meta-decides) chooses how to compare
+revisions. Check `evidence.level` in the result. A `paired` result uses
+the same checks on both drafts. A `split` result uses separate checks
+for confirmation, though the same conversation may have designed them.
+An `unscored` draft requires human judgment.
+
 Review the staged files before using them. When the phase is `review`,
 the files are available as a draft. If the client cannot show a form,
 the draft remains pending. A trusted operator can record a decision

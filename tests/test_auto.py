@@ -31,6 +31,10 @@ def test_one_goal_creates_frozen_tests_and_really_improves(tmp_path):
     summary = job.run(GOAL)
     assert summary["phase"] == "accepted" and summary["mode"] == "meta"
     assert summary["metrics"]["adoptions"] == summary["metrics"]["confirmation"]["decisions"] == 1
+    # The adoption gate rechecks these rows. Only one experiment was run.
+    (comparison,) = summary["metrics"]["comparisons"]
+    assert comparison["net"] == comparison["fixes"] == 5
+    assert comparison["adopted"] and not comparison["breaks"]
     assert summary["progress"] == [
         {"generation": 1, "passed": 0, "total": 5},
         {"generation": 2, "passed": 5, "total": 5},
@@ -165,7 +169,7 @@ def test_reviewer_can_veto_proposals_and_blocks_false_acceptance(tmp_path):
     assert roles == ["auditor", "reviewer", "reviewer"]
 
 
-def test_small_suite_revises_through_task_run_with_frozen_source(tmp_path):
+def test_small_suite_uses_paired_meta_with_frozen_source(tmp_path):
     def client(request):
         role = request["role"]
         if role == "planner":
@@ -184,16 +188,23 @@ def test_small_suite_revises_through_task_run_with_frozen_source(tmp_path):
                 "limitations": [],
             }
         if role == "worker":
-            if request["attempt"] == 1:
-                return {"files": {"sorted.txt": "wrong"}}
+            return {"files": {"sorted.txt": "wrong"}}
+        if role == "improver":
             assert "Sort unique names" in request["feedback"]
             assert "Private test name" not in json.dumps(request)
-            return {"files": {"sorted.txt": "A\nB\n"}}
-        assert role in {"auditor", "verifier"}
+            return {
+                "files": {"sorted.txt": "A\nB\n"},
+                "mechanism": "Sort unique lines of the input.",
+                "predicted_effect": 1,
+                "falsification": "Any repeated or missing input line.",
+            }
+        assert role in {"auditor", "reviewer", "verifier"}
         return {"passed": True, "feedback": "Checked against input"}
 
     result = AutoRun(tmp_path, client).run("Sort", inputs={"in.txt": "B\nA\nA"})
-    assert result["mode"] == "task" and result["generation"] == 1
+    assert result["mode"] == "meta" and result["generation"] == 1
+    assert result["evidence"]["level"] == "paired"
+    assert result["metrics"]["confirmation"]["decisions"] == 0
     assert result["phase"] == "accepted" and result["evaluation"]["passed"] == 1
 
 
@@ -263,17 +274,19 @@ def test_isolated_program_goal_enters_real_meta(tmp_path):
     assert result["metrics"]["adoptions"] == 1 and result["evaluation"]["passed"] == 8
 
 
-def test_full_suite_feedback_never_becomes_a_blind_confirmation(tmp_path):
+def test_large_initial_draft_uses_disjoint_meta_without_full_suite_feedback(tmp_path):
     def agent(request):
         if request["role"] == "worker":
-            if request["attempt"] == 1:
-                return {"files": {"catalog.json": "x" * (512 * 1024 + 1)}}
-            return {"files": respond({**request, "role": "improver"})["files"]}
+            assert request["attempt"] == 1
+            return {"files": {"catalog.json": "x" * (512 * 1024 + 1)}}
+        if request["role"] == "improver":
+            assert "Price of product" not in json.dumps(request)
         return respond(request)
 
     state = AutoRun(tmp_path, agent).run(GOAL)
-    assert state["mode"] == "task" and state["generation"] == 1
-    assert not (tmp_path / "experiment").exists()
+    assert state["mode"] == "meta" and state["evidence"]["level"] == "split"
+    assert state["phase"] == "accepted" and state["evaluation"]["passed"] == 12
+    assert state["metrics"]["adoptions"] == state["metrics"]["confirmation"]["decisions"] == 1
 
 
 def test_final_check_evidence_survives_a_lost_verifier(tmp_path, monkeypatch):

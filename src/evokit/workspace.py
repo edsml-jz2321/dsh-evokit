@@ -48,6 +48,9 @@ from .storage import (
     safe_name,
     safe_path,
 )
+from .task_run import _FILE_MAP_LIMIT, _validate_files
+
+_PROJECTION_LIMIT = 512 * 1024
 
 
 @dataclass
@@ -578,22 +581,33 @@ class Workspace(Coordinator):
         Raises:
             ValueError: A path is unavailable, private, binary or over the limit.
         """
+        return self._read_version_files(version, paths, limit=_PROJECTION_LIMIT)
+
+    def _draft_files(self, version: str) -> dict[str, str]:
+        """Load a complete automatic job snapshot under the original TaskRun limits."""
+        files = self._read_version_files(version, None, limit=_FILE_MAP_LIMIT)
+        _validate_files(files)
+        return files
+
+    def _read_version_files(
+        self, version: str, paths: list[str] | None, *, limit: int
+    ) -> dict[str, str]:
         self._check_anchors()
         manifest = self._manifest(version)
         if paths is not None and (not isinstance(paths, list) or not paths):
             raise ValueError("Expected a nonempty list of editable paths")
         files = {}
-        remaining = 512 * 1024
+        remaining = limit
         for name in paths if paths is not None else sorted(manifest):
             if not isinstance(name, str) or public_path(name) not in manifest or name in files:
                 raise ValueError("Expected unique paths in the editable snapshot")
             checksum = manifest[name]
             if (self.state / "blobs" / safe_name(checksum)).stat().st_size > remaining:
-                raise ValueError("Editable text exceeds 512 KiB. Request fewer paths.")
+                raise ValueError(f"Editable text exceeds {limit // 1024} KiB. Request fewer paths.")
             content = self._blob(checksum)
             remaining -= len(content)
             if remaining < 0 or b"\0" in content:
-                raise ValueError("Expected at most 512 KiB of UTF-8 text")
+                raise ValueError(f"Expected at most {limit // 1024} KiB of UTF-8 text")
             files[name] = content.decode("utf-8")
         return files
 
@@ -1302,8 +1316,8 @@ class Workspace(Coordinator):
             self._check_anchors()
             if proposal["parent"] != self.current():
                 raise ValueError("Proposal parent is no longer the current base; rebase runner-up")
-            delta = self.diff(proposal["parent"], proposal["version"])
-            if not delta["changed"] or any(not self._editable(name) for name in delta["changed"]):
+            changed = self._changed(proposal["parent"], proposal["version"])
+            if not changed or any(not self._editable(name) for name in changed):
                 raise ValueError("Gate requires a nonempty editable-only diff")
             # Public guard outcomes must never depend on secret holdout membership.
             epoch = self._epoch()

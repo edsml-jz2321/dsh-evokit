@@ -11,12 +11,13 @@ import jsonschema
 
 from .meta import PROPOSAL
 from .task_run import _validate_files
+from .workspace import _PROJECTION_LIMIT
 
 _FIELDS = ("mechanism", "falsification", "predicted_effect")
 
 
-def _validate_snapshot(files: dict[str, str]) -> None:
-    """Keep every revision readable as one Workspace.version_files snapshot."""
+def _validate_snapshot(files: dict[str, str], *, task_run: bool) -> None:
+    """Task drafts keep the full file-map contract. Scenario reads have a lower limit."""
     _validate_files(files)
     if not files or any(not text.strip() for text in files.values()):
         raise ValueError("Expected nonblank deliverables")
@@ -24,7 +25,8 @@ def _validate_snapshot(files: dict[str, str]) -> None:
         name.encode("utf-8")
         if any(char in name for char in '<>"|?*'):
             raise ValueError("Expected portable deliverable paths")
-    if sum(len(text.encode("utf-8")) for text in files.values()) > 512 * 1024:
+    size = sum(len(text.encode("utf-8")) for text in files.values())
+    if not task_run and size > _PROJECTION_LIMIT:
         raise ValueError("Editable text exceeds 512 KiB")
 
 
@@ -55,6 +57,7 @@ def revision_request(
     generation: int,
     *,
     feedback: str = "",
+    task_run: bool = False,
 ) -> dict:
     """Build a detached request for one full-file revision.
 
@@ -66,6 +69,7 @@ def revision_request(
         failures: Public diagnosis cards supplied by the host.
         generation: Current META generation.
         feedback: Optional guidance from a previous review.
+        task_run: Use the bounded TaskRun file map for an automatic job.
 
     Returns:
         dict: Improver request ready for the host to attach its step ID.
@@ -74,7 +78,7 @@ def revision_request(
         ValueError: An input or deliverable violates the task file contract.
     """
     _validate_files(inputs)
-    _validate_snapshot(files)
+    _validate_snapshot(files, task_run=task_run)
     if set(plan["deliverables"]) != files.keys():
         raise ValueError("Revision files must match the accepted plan")
     return {
@@ -98,11 +102,22 @@ def revision_request(
     }
 
 
-def _patch(name: str, before: str, after: str) -> str:
+def _patch(name: str, before: str, after: str, *, whole: bool) -> str:
     # Git splits on LF only. Keep CRs and Unicode separators inside each patch line.
     source, target = f'"a/{name}"', f'"b/{name}"'
-    lines = unified_diff(list(StringIO(before)), list(StringIO(after)), source, target)
     chunks = [f"diff --git {source} {target}\n"]
+    if whole:
+        # The host already has both complete texts. One exact hunk avoids matching
+        # long runs of repeated lines while keeping Git's parent-content check.
+        old = before.count("\n") + int(not before.endswith("\n"))
+        new = after.count("\n") + int(not after.endswith("\n"))
+        chunks.append(f"--- {source}\n+++ {target}\n@@ -1,{old} +1,{new} @@\n")
+        for sign, text in (("-", before), ("+", after)):
+            chunks.append(sign + text.removesuffix("\n").replace("\n", "\n" + sign) + "\n")
+            if not text.endswith("\n"):
+                chunks.append("\\ No newline at end of file\n")
+        return "".join(chunks)
+    lines = unified_diff(list(StringIO(before)), list(StringIO(after)), source, target)
     for line in lines:
         chunks.append(line)
         if not line.endswith("\n"):
@@ -110,12 +125,43 @@ def _patch(name: str, before: str, after: str) -> str:
     return "".join(chunks)
 
 
-def candidate(files: dict[str, str], reply: dict) -> dict | None:
-    """Validate a full-file reply and compute the changed targets against the host base.
+def validated_revision(
+    files: dict[str, str], reply: dict, *, task_run: bool = False
+) -> dict[str, str] | None:
+    """Check a full-file reply without constructing a patch.
 
     Args:
         files: Original editable files supplied by the host.
         reply: Untrusted JSON object from the improver.
+        task_run: Use the TaskRun file-map limit for both versions of an automatic job.
+
+    Returns:
+        dict[str, str] | None: Revised file map, or None for byte-identical files.
+
+    Raises:
+        jsonschema.ValidationError: Unexpected fields, missing paths or invalid reply values.
+        ValueError: Unsafe text, paths, size or predicted effect.
+    """
+    _validate_snapshot(files, task_run=task_run)
+    jsonschema.validate(reply, _schema(files))
+    revised = reply["files"]
+    _validate_snapshot(revised, task_run=task_run)
+    try:
+        finite = math.isfinite(reply["predicted_effect"])
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError("Predicted effect must be finite")
+    return dict(revised) if files != revised else None
+
+
+def candidate(files: dict[str, str], reply: dict, *, task_run: bool = False) -> dict | None:
+    """Compute a META patch and proposal from a validated full-file reply.
+
+    Args:
+        files: Original editable files supplied by the host.
+        reply: Untrusted JSON object from the improver.
+        task_run: Use the TaskRun file-map limit for both versions of an automatic job.
 
     Returns:
         dict | None: One META patch and proposal, or None for byte-identical files.
@@ -124,21 +170,14 @@ def candidate(files: dict[str, str], reply: dict) -> dict | None:
         jsonschema.ValidationError: Unexpected fields, missing paths or invalid reply values.
         ValueError: Unsafe text, paths, size or predicted effect.
     """
-    _validate_snapshot(files)
-    jsonschema.validate(reply, _schema(files))
-    revised = reply["files"]
-    _validate_snapshot(revised)
-    try:
-        finite = math.isfinite(reply["predicted_effect"])
-    except OverflowError:
-        finite = False
-    if not finite:
-        raise ValueError("Predicted effect must be finite")
-    targets = sorted(name for name in files if files[name] != revised[name])
-    if not targets:
+    revised = validated_revision(files, reply, task_run=task_run)
+    if revised is None:
         return None
+    targets = sorted(name for name in files if files[name] != revised[name])
     return {
-        "patch": "".join(_patch(name, files[name], revised[name]) for name in targets),
+        "patch": "".join(
+            _patch(name, files[name], revised[name], whole=task_run) for name in targets
+        ),
         "proposal": {
             "targets": targets,
             **{field: reply[field] for field in _FIELDS},

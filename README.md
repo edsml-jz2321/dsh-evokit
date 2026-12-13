@@ -1,5 +1,5 @@
 ---
-description: Run agents against explicit acceptance checks or improve a scored system with META.
+description: Use META to run an agent on a goal or improve a system on scored tasks.
 ---
 
 <!-- mcp-name: io.github.edsml-jz2321/dsh-evokit -->
@@ -8,10 +8,10 @@ description: Run agents against explicit acceptance checks or improve a scored s
 
 [![edsml-jz2321/dsh-evokit MCP server](https://glama.ai/mcp/servers/edsml-jz2321/dsh-evokit/badges/score.svg)](https://glama.ai/mcp/servers/edsml-jz2321/dsh-evokit)
 
-EvoKit runs a task from a plain-language goal or improves a system against a fixed
-set of scored tasks. Python owns the workflow, records each step and checks the
-actual files a worker returns. Start in the Codex or DeepSeek Harness (DSH)
-conversation you already use. Studio, the CLI and Python SDK remain available.
+EvoKit is a META-driven framework for improving agent outputs and strategies.
+Give it a goal in Codex or DeepSeek Harness (DSH). META coordinates the work
+in Python, from planning and test design through experiments and delivery.
+It can also improve an existing system on a fixed set of scored tasks.
 
 **Source preview for 0.2.0.** Use this checkout for the new commands. Published
 0.1.11 packages support the manual workflow.
@@ -45,12 +45,14 @@ uv run --frozen evokit auto "Build catalog.json with prices 1 through 12 for pro
 uv run --frozen evokit studio
 ```
 
-EvoKit plans the files, generates and audits objective checks, then drafts
-and tests the result. With enough checks, META evaluates revisions against
-the same baseline and requires hidden confirmation. Open the returned
-`output` directory or inspect and download files in Studio. A job in
-`review` needs your judgment. See [the one-goal walkthrough](docs/auto.md)
-for a free scripted demo, limits and recovery.
+META freezes the checks before TaskRun writes the first draft. With three
+or more checks, META reserves a separate set for confirmation. With one or
+two, it compares revisions on the same checks and reports the evidence
+as `paired`. Unscored work waits for human review.
+
+Open the returned `output` directory or inspect the files in Studio.
+A job in `review` needs your judgment. See [the META workflow](docs/auto.md)
+for a diagram, an offline demo, limits and recovery.
 
 To learn across similar jobs, configure a separate reviewer and start Studio
 with a task family. Subsequent submissions need only a goal and any inputs.

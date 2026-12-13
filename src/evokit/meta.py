@@ -6,7 +6,7 @@ import json
 import math
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import jsonschema
 
@@ -14,6 +14,11 @@ from .coordinator import NONEMPTY
 from .harness import Harness, Step
 from .storage import digest, file_lock
 from .workspace import Workspace
+
+if TYPE_CHECKING:
+    from .agents import Agent
+    from .auto import MetaRun
+    from .library import StrategyLibrary
 
 PROPOSAL = {
     **json.loads(Path(__file__).with_name("proposal.schema.json").read_text()),
@@ -86,7 +91,7 @@ class _BudgetExceeded(Exception):
 
 
 class Meta:
-    """Coordinate one managed epoch over a Workspace.
+    """Run an end-to-end goal with for_goal, or a managed epoch over a Workspace.
 
     Args:
         workspace (Workspace): An initialized scenario and its persistent record store.
@@ -97,6 +102,46 @@ class Meta:
     def __init__(self, workspace: Workspace) -> None:
         self._ws = workspace
         self._driver = Harness(workspace.ledger, workspace.state, "meta", self._advance)
+
+    @staticmethod
+    def for_goal(
+        directory: Path,
+        agent: Agent | None = None,
+        reviewer: Agent | None = None,
+        *,
+        sandbox: str | None = None,
+        max_generations: int = 3,
+        binding: str = "",
+        library: StrategyLibrary | None = None,
+        learn: bool = False,
+    ) -> MetaRun:
+        """Create a resumable META controller before any plan, checks or draft exists.
+
+        Args:
+            directory: Private job directory for one goal.
+            agent: Client for planning, design, drafting and revisions.
+            reviewer: Separate audit and review client when available.
+            sandbox: Isolated runner for generated program checks.
+            max_generations: Bound on compared generations for the goal.
+            binding: Stable client identity for recovery.
+            library: Optional task family for advice and delivery feedback.
+            learn: Also request a separately validated family trial after delivery.
+
+        Returns:
+            MetaRun: Controller with run, resume, status, decide and resolve operations.
+        """
+        from .auto import MetaRun
+
+        return MetaRun(
+            directory,
+            agent,
+            reviewer,
+            sandbox=sandbox,
+            max_generations=max_generations,
+            binding=binding,
+            library=library,
+            learn=learn,
+        )
 
     def start(
         self,
@@ -160,6 +205,43 @@ class Meta:
     def status(self) -> dict[str, Any]:
         """Read the public checkpoint without advancing the workflow."""
         return _public(self._driver.status())
+
+    def comparisons(self) -> list[dict[str, Any]]:
+        """Summarize measured proposals for the next generation without private scores.
+
+        Returns:
+            list[dict[str, Any]]: Generation, prediction, public selection counts,
+            measured net, noise threshold and whether the version became the base.
+        """
+        events = self._ws.ledger.history()
+        adopted = {e["data"]["proposal_id"] for e in events if e["kind"] == "adoption"}
+        proposals = {}
+        results = {}
+        for event in events:
+            data = event["data"]
+            if event["kind"] == "meta_step" and data["phase"] == "review":
+                batch = data["data"]
+                for proposal in batch["proposals"]:
+                    proposals[proposal["id"]] = (batch["generation"], proposal["predicted_effect"])
+            if event["kind"] != "verdict" or data["proposal_id"] not in proposals:
+                continue
+            comparison = data.get("comparison")
+            if comparison is None:
+                continue
+            generation, prediction = proposals[data["proposal_id"]]
+            # Adoption rechecks the same measurements and writes another verdict.
+            # Count the run pair once while preserving distinct experiments.
+            key = (data["proposal_id"], data["parent_run"], data["child_run"])
+            results[key] = {
+                "generation": generation,
+                "predicted_effect": prediction,
+                "fixes": len(comparison["fixes"]),
+                "breaks": len(comparison["breaks"]),
+                "net": comparison["net"],
+                "threshold": data["threshold"],
+                "adopted": data["proposal_id"] in adopted,
+            }
+        return list(results.values())
 
     def resume(self) -> dict[str, Any]:
         """Continue as operator, returning the retained measurement after finalization."""

@@ -70,6 +70,8 @@ def test_chat_resumes_a_pending_meta_revision_in_a_new_server(tmp_path):
             for role in ("improver", "reviewer", "verifier"):
                 current = await _answer(client, current, role)
             assert current["phase"] == "accepted"
+            assert current["evidence"]["level"] == "split"
+            assert current["meta_phase"] == "stopped"
             assert current["metrics"]["adoptions"] == 1
             result = await _call(client, "task_result", job_id=job)
             assert result["evaluation"]["passed"] == result["evaluation"]["total"] == 12
@@ -86,6 +88,7 @@ def test_chat_returns_a_draft_without_claiming_human_acceptance(tmp_path):
             for role in ("planner", "designer", "worker"):
                 state = await _answer(client, state, role)
             assert state["phase"] == "review" and not state.get("request")
+            assert state["evidence"]["level"] == "unscored"
             job = state["job_id"]
             decision = {
                 "job_id": job,
@@ -133,5 +136,45 @@ def test_only_the_host_review_form_can_record_a_human_decision(tmp_path):
                 assert result["decision"] == "human" and result["phase"] == phase
                 assert tool_error(await client.call_tool("task_review", args))
             assert len(prompts) == 3 and all("poem.txt" in prompt for prompt in prompts)
+
+    asyncio.run(exercise())
+
+
+def test_chat_recovers_paired_review_without_exposing_the_suite(tmp_path):
+    async def exercise():
+        async with _chat(tmp_path) as client:
+            state = await _call(client, "task_start", goal=GOAL)
+            state = await _answer(client, state, "planner")
+            suite = respond(state["request"])
+            suite["checks"] = suite["checks"][:2]
+            state = await _call(
+                client,
+                "task_reply",
+                job_id=state["job_id"],
+                step_id=state["step_id"],
+                reply=suite,
+            )
+            state = await _call(
+                client,
+                "task_reply",
+                job_id=state["job_id"],
+                step_id=state["step_id"],
+                reply={"passed": True, "feedback": "Two sampled prices."},
+            )
+            state = await _answer(client, state, "worker")
+            assert state["evidence"]["level"] == "paired"
+            assert "Price of product" not in json.dumps(state["request"])
+            state = await _answer(client, state, "improver")
+            assert state["meta_phase"] == "review"
+            assert state["phase"] == "evolve"
+        async with _chat(tmp_path) as client:
+            restored = await _call(client, "task_status", job_id=state["job_id"])
+            assert restored == state
+            state = await _answer(client, restored, "reviewer")
+            state = await _answer(client, state, "verifier")
+            result = await _call(client, "task_result", job_id=state["job_id"])
+            assert result["metrics"]["adoptions"] == 1
+            assert result["metrics"]["confirmation"]["decisions"] == 0
+            assert result["evaluation"]["passed"] == 2
 
     asyncio.run(exercise())

@@ -112,10 +112,18 @@
           <span class="status" id="phase" role="status"></span>
         </div>
         <p id="task-goal" dir="auto" tabindex="0"></p>
-        <ol id="stages" aria-label="Task stages">
-          <li>Plan</li><li>Design</li><li>Audit</li><li>Draft</li>
-          <li>Evolve</li><li>Verify</li><li>Review</li>
-        </ol>
+        <section id="workflow" aria-labelledby="workflow-title">
+          <div class="row heading">
+            <h2 id="workflow-title">Task workflow</h2>
+            <span id="evidence" hidden></span>
+          </div>
+          <ol id="stages" aria-label="Task stages">
+            <li>Plan</li><li>Design</li><li>Audit</li><li>Draft</li>
+            <li data-phase="evolve">Trials</li><li>Verify</li><li>Review</li>
+          </ol>
+          <p id="evidence-reason" hidden></p>
+          <ol id="generations" aria-label="Experiments by generation" hidden></ol>
+        </section>
         <p id="job-error" class="error" role="alert" hidden></p>
         <div id="note" hidden><h2>Feedback</h2><p id="reason" dir="auto"></p></div>
         <dl id="metrics"></dl>
@@ -147,7 +155,7 @@
               <ul id="limits"></ul>
               <div id="control-checks" hidden>
                 <h3>Control checks</h3>
-                <p>Baselines use the public selection subset at the start of each generation. A check counts once and must pass every repeat.</p>
+                <p id="baseline-guide"></p>
                 <dl id="baselines"></dl>
               </div>
             </section>

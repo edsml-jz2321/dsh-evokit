@@ -39,8 +39,12 @@ CLI, or ask the user to prepare a scenario or scorer.
    in the user's language. Mark a pending review as a draft and ask for the
    specific judgment needed. If `task_review` is offered, show the draft
    first, then use that tool once to ask the user through their client's
-   form. If dismissed, leave the draft pending. Never claim independent review, a human
-   decision, or hidden generalization from a shared conversation.
+   form. If dismissed, leave the draft pending.
+   Use `evidence.level` when explaining the result. A paired comparison
+   reuses the same checks and has no hidden set. A split reserves checks
+   for confirmation. Report actual confirmation decisions only. Unscored
+   work requires human judgment. Never claim independent review, a human
+   decision or hidden generalization from a shared conversation.
 6. If blocked, report the reason and job ID. If the chat tools are absent,
    explain that this workflow needs the chat profile and matching Python
    engine. Keep operator actions and scenario tools separate.

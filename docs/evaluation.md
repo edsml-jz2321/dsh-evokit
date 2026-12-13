@@ -10,7 +10,7 @@ description: Define and inspect objective checks for a goal, including isolated 
 A designer receives the goal, plan and public input files before the first
 draft. It proposes checks and lists limitations. EvoKit validates each check,
 builds a passing and failing example, and freezes the suite for
-[managed META](campaign.md). The scorer assigns one point per passing check.
+[the META workflow](auto.md#how-meta-decides). The scorer assigns one point per passing check.
 The designer cannot provide executable scoring code, a shell command or a
 score.
 
@@ -45,11 +45,10 @@ assert report["passed"] == report["total"] == 1
 assert scenario.summary({"report.txt": "Grace\nAda\n"})["passed"] == 0
 ```
 
-A single check is useful for inspection. Automatic evolution needs enough
-independent checks for separate diagnosis, selection and confirmation sets.
-The designer aims for 12 to 20 checks where justified. With fewer than six,
-the automatic workflow uses bounded draft revisions. Avoid padding the suite
-to reach a count.
+A single check lets META compare two drafts on the same input. This check
+cannot also serve as a hidden test. With three or more checks, META assigns
+separate diagnosis, selection and confirmation sets. Include only independent
+checks justified by the goal. Never pad the suite to reach a count.
 
 ## Check format
 
@@ -79,9 +78,10 @@ different serializations. Duplicate keys and nonfinite numbers fail the check.
 The suite may contain up to 64 checks and 64 limitations in 256 KiB of
 canonical JSON. The scorer rejects repeated tests of the same field, cell,
 program input or predicate under different names. Each declared output must
-be a nonblank UTF-8 file. The combined output limit is 1 MiB. The
-[automatic workflow](auto.md) has its own smaller snapshot limit for
-agent requests.
+be a nonblank UTF-8 file. The scorer reads up to 1 MiB of combined output.
+For automatic jobs the entire file map must fit in 1 MiB of canonical JSON,
+including file names and escaping. The separate [scenario tool](tools.md)
+`version_files` returns up to 512 KiB of editable text per request.
 
 ## Program checks
 

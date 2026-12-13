@@ -1,5 +1,17 @@
 # Concepts
 
+## Summary
+
+META runs experiments and decides which revisions to keep. Start with
+`Meta.for_goal(directory, agent)` for a [natural-language goal](auto.md)
+or `Meta(workspace)` for an [existing scored scenario](campaign.md).
+
+For a goal, META coordinates the plan and freezes the checks before
+[TaskRun](run.md) writes the draft. It selects a comparison method from
+the available evidence, reviews changes and verifies the result. Optional
+[family learning](learning.md) evaluates a proposed strategy on comparable
+jobs before future workers receive it.
+
 ## System and scenario
 
 A system is a fixed model/environment plus editable artifacts: prompts, skills,

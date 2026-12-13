@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from .agents import Agent, _decode, _object, make_agent
-from .auto import AutoRun
+from .auto import MetaRun
 from .campaign import Campaign
 from .controlled import ControlledAgent
 from .library import StrategyLibrary
+from .meta import Meta
 from .storage import digest, public_path
 from .task_run import TaskRun
 from .training import StrategyTrainer
@@ -140,7 +141,7 @@ def _resolve(options: argparse.Namespace) -> dict:
         with closing(Workspace.open(options.config)) as ws:
             Campaign(ws).resolve(options.step_id, reply)
     elif automatic:
-        AutoRun(state).resolve(options.step_id, reply, call_id=options.call_id)
+        Meta.for_goal(state).resolve(options.step_id, reply, call_id=options.call_id)
     else:
         TaskRun(state).resolve(options.step_id, reply)
     return {"step_id": options.step_id, "resolved": True}
@@ -256,8 +257,8 @@ def _automatic(options: argparse.Namespace) -> dict | None:
     if not 1 <= limit <= 20:
         raise ValueError("Choose 1 to 20 generations")
 
-    def factory(directory: Path) -> AutoRun:
-        return AutoRun(
+    def factory(directory: Path) -> MetaRun:
+        return Meta.for_goal(
             directory,
             mediated_worker(directory),
             reviewer,
@@ -380,7 +381,7 @@ def run_cli(argv: list[str]) -> dict[str, Any] | None:
     if options.command_name == "resolve":
         return _resolve(options)
     task = (
-        AutoRun(options.state)
+        Meta.for_goal(options.state)
         if (options.state / "auto.jsonl").is_file()
         else TaskRun(options.state)
     )

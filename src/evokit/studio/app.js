@@ -264,20 +264,73 @@ function learningSummary(learning) {
   }
 }
 
+const trialStages = {
+  baseline: 'Baseline', diagnosis: 'Diagnose', control: 'Baseline', propose: 'Assess',
+  review: 'Review proposal', evaluate: 'Compare', select: 'Select', confirm: 'Confirm',
+  blocked: 'Blocked', stopped: 'Stop',
+}
+
+function showExperiments(job) {
+  const evidence = job.evidence
+  byId('workflow-title').textContent = job.mode === 'meta' ? 'META workflow' : 'Task workflow'
+  const labels = { split: 'Split evaluation', paired: 'Paired comparison', unscored: 'Unscored' }
+  const label = labels[evidence?.level]
+  notice('evidence', label && label + ' · ' + evidence.checks + (evidence.checks === 1 ? ' check' : ' checks'))
+  notice('evidence-reason', evidence?.reason)
+
+  // Display only recorded checkpoints. An approved revision may still fail confirmation.
+  const scores = new Map((job.progress || []).map(entry => [entry.generation, entry]))
+  const decisions = new Map((job.metrics?.comparisons || []).map(row => [row.generation, row]))
+  const generations = new Map()
+  for (const { phase, generation } of job.meta_history || []) {
+    const name = trialStages[phase]
+    // The first paired measurement is the untouched draft, generation zero.
+    if (!name || !Number.isInteger(generation)) continue
+    if (!generations.has(generation)) generations.set(generation, [])
+    const score = scores.get(generation)
+    const count = score ? ' ' + score.passed + '/' + score.total : ''
+    const text = phase === 'control' || phase === 'baseline' ? name + count : name
+    const steps = generations.get(generation)
+    if (steps.at(-1) !== text) steps.push(text)
+    const decision = decisions.get(generation)
+    if (phase === 'evaluate' && decision) {
+      steps.push(decision.fixes + ' fixed, ' + decision.breaks + ' regressed')
+      if (evidence?.level === 'paired') {
+        steps.push((decision.adopted ? 'New baseline' : 'Kept baseline') + count)
+      }
+    }
+    if (phase === 'confirm' && decision) {
+      steps.push(decision.adopted ? 'New baseline' : 'Kept baseline')
+    }
+  }
+  const list = byId('generations')
+  list.hidden = !generations.size
+  list.replaceChildren()
+  // Keep older generations in History without pushing the files below the fold.
+  for (const [generation, steps] of [...generations].slice(-3)) {
+    const row = element('li', '')
+    row.append(element('strong', 'G' + generation), element('span', steps.join(' → ')))
+    list.append(row)
+  }
+}
+
 function showProgress(job) {
+  showExperiments(job)
   const phase = byId('phase')
   phase.dataset.phase = job.phase
   const paused = !job.running && job.actions.includes('resume')
-  phase.textContent = (job.running ? 'Running · ' : paused ? 'Paused · ' : '') + phaseName(job.phase)
+  const stage = job.phase === 'evolve' && job.meta_phase ? job.meta_phase : job.phase
+  const name = job.phase === 'evolve' ? 'META · ' + (trialStages[stage] || phaseName(stage)) : phaseName(stage)
+  phase.textContent = (job.running ? 'Running · ' : paused ? 'Paused · ' : '') + name
   const stages = [...byId('stages').children]
-  const names = stages.map(item => item.textContent.toLowerCase())
+  const names = stages.map(item => item.dataset.phase || item.textContent.toLowerCase())
   const position = ['accepted', 'rejected'].includes(job.phase) ? stages.length : names.indexOf(job.phase)
   const events = job.history || []
   const visited = new Set(events.map(event => event.phase))
   stages.forEach((stage, index) => {
     if (index === position) stage.setAttribute('aria-current', 'step')
     else stage.removeAttribute('aria-current')
-    // Small evaluation suites can skip evolution. Only show recorded stages as done.
+    // Unscored tasks can go directly to verification and human review.
     const done = visited.has(names[index]) && index !== position
     const skipped = events.length && index < position && !done
     stage.classList.toggle('done', done)
@@ -297,10 +350,12 @@ function showProgress(job) {
     metrics.append(metric)
     return content
   }
-  addMetric('Mode', job.mode === 'meta' ? 'META' : job.mode === 'task' ? 'Task' : null)
-  addMetric(job.mode === 'task' ? 'Revisions' : 'Generation', generation)
-  addMetric('Proposals', job.metrics?.proposals)
-  addMetric('Adoptions', job.metrics?.adoptions)
+  if (job.evidence?.level !== 'unscored') {
+    addMetric(job.mode === 'task' ? 'Revisions' : 'Generation', generation)
+    addMetric('Proposals', job.metrics?.proposals)
+    addMetric('Adoptions', job.metrics?.adoptions)
+    if (job.evidence?.level === 'split') addMetric('Confirmation decisions', job.metrics?.confirmation?.decisions)
+  }
   if (job.reviewer) addMetric('Review client', phaseName(job.reviewer))
   if (terminal && job.decision) addMetric('Decision', phaseName(job.decision))
   if (job.family) addMetric('Family', job.family)
@@ -316,7 +371,13 @@ function showProgress(job) {
   byId('history').hidden = !events.length && !job.audit?.feedback && !job.stop_reason
   notice('stop-reason', job.stop_reason && 'Stop reason · ' + phaseName(job.stop_reason))
   notice('audit', job.audit?.feedback && 'Evaluation audit · ' + job.audit.feedback)
-  byId('events').replaceChildren(...events.map(event => {
+  const history = []
+  const firstTrial = events.find(event => event.phase === 'evolve')
+  for (const event of events) {
+    if (event.phase !== 'evolve' || !job.meta_history?.length) history.push(event)
+    else if (event === firstTrial) history.push(...job.meta_history)
+  }
+  byId('events').replaceChildren(...history.map(event => {
     const detail = event.generation == null ? '' : ' · Generation ' + event.generation
     return element('li', phaseName(event.phase) + detail)
   }))
@@ -349,6 +410,9 @@ function showResults(job) {
   byId('control-checks').hidden = !progress.length
   baselines.replaceChildren()
   if (progress.length) {
+    byId('baseline-guide').textContent = job.evidence?.level === 'paired'
+      ? 'G0 is the initial draft. Later scores show the retained version after each trial on the same public checks.'
+      : 'Baselines use the public selection subset at the start of each generation. A check counts once and must pass every repeat.'
     const rows = progress.length === 1
       ? [['Initial and latest', progress[0]]]
       : [['Initial', progress[0]], ['Latest', progress.at(-1)]]

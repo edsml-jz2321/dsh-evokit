@@ -19,6 +19,7 @@ from .storage import IGNORED_DIRECTORIES, Ledger, canonical, digest, public_path
 if TYPE_CHECKING:
     from .library import StrategyLibrary
 
+_FILE_MAP_LIMIT = 1024 * 1024
 _TEXT = {"type": "string", "pattern": r"\S", "maxLength": 4096}
 _NAMES = {"type": "array", "items": _TEXT, "minItems": 1, "maxItems": 64, "uniqueItems": True}
 _PLAN = {
@@ -61,7 +62,7 @@ def _validate_files(files: dict[str, str]) -> None:
     if any(not isinstance(k, str) or not isinstance(v, str) or "\0" in v for k, v in files.items()):
         raise ValueError("Expected UTF-8 text files")
     _validate_names(list(files))
-    if len(canonical(files)) > 1024 * 1024:
+    if len(canonical(files)) > _FILE_MAP_LIMIT:
         raise ValueError("File map exceeds 1 MiB")
 
 
